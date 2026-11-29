@@ -1,0 +1,246 @@
+--- /dev/null
++++ b/libs/gui/LibrehuGedKpi.h
+@@ -0,0 +1,168 @@
++/*
++ * Copyright (C) 2026 LibreHU
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++// librehuGedKpi (LibreHU, UJC201): frame information for the MediaTek GED driver (GED KPI), as the MediaTek libgui
++// of the stock ROM gives it (UJC201-V1.151R6, class GedKpiDebug, loaded by GedKpiModuleLoader): one GED handle per
++// BufferQueue (created from its unique id), then each dequeued, queued and acquired buffer with its fence, the
++// producer API and pid. The kernel GED driver (ged_kpi.c, MTK_GED_KPI and GED_KPI_CPU_BOOST in the 4.9 and 4.19
++// kernels) uses these frame times for the GPU frequency and the CPU boost. The functions are those of
++// /system/lib{,64}/libged_kpi.so (wrappers of libged_sys.so), loaded at run time: without the library (or in the
++// vendor namespace), everything here does nothing. The handles live in a table of their own, so that the layout of
++// BufferQueueCore (public header) does not change.
++
++#ifndef ANDROID_GUI_LIBREHU_GED_KPI_H
++#define ANDROID_GUI_LIBREHU_GED_KPI_H
++
++#include <dlfcn.h>
++#include <stdint.h>
++#include <unistd.h>
++
++#include <mutex>
++#include <unordered_map>
++
++#include <ui/Fence.h>
++#include <ui/GraphicBuffer.h>
++#include <utils/StrongPointer.h>
++
++namespace android {
++
++struct LibrehuGedKpiFuncs {
++    void* (*create)(uint64_t id);
++    void (*destroy)(void* handle);
++    int (*dequeue)(void* handle, int api, int fence, int pid, intptr_t buffer);
++    int (*queue)(void* handle, int api, int fence, int pid, int queued, intptr_t buffer);
++    int (*acquire)(void* handle, int pid, intptr_t buffer);
++};
++
++inline const LibrehuGedKpiFuncs* librehuGedKpiFuncs() {
++    static LibrehuGedKpiFuncs funcs = {nullptr, nullptr, nullptr, nullptr, nullptr};
++    static bool loaded = false;
++    static std::once_flag once;
++    std::call_once(once, [] {
++        void* lib = dlopen("libged_kpi.so", RTLD_NOW | RTLD_LOCAL);
++        if (lib == nullptr) {
++            return;
++        }
++        funcs.create = reinterpret_cast<void* (*)(uint64_t)>(dlsym(lib, "ged_kpi_create_wrap"));
++        funcs.destroy = reinterpret_cast<void (*)(void*)>(dlsym(lib, "ged_kpi_destroy_wrap"));
++        funcs.dequeue = reinterpret_cast<int (*)(void*, int, int, int, intptr_t)>(
++                dlsym(lib, "ged_kpi_dequeue_buffer_tag_wrap"));
++        funcs.queue = reinterpret_cast<int (*)(void*, int, int, int, int, intptr_t)>(
++                dlsym(lib, "ged_kpi_queue_buffer_tag_wrap"));
++        funcs.acquire = reinterpret_cast<int (*)(void*, int, intptr_t)>(
++                dlsym(lib, "ged_kpi_acquire_buffer_tag_wrap"));
++        loaded = funcs.create != nullptr && funcs.destroy != nullptr && funcs.dequeue != nullptr &&
++                funcs.queue != nullptr && funcs.acquire != nullptr;
++    });
++    return loaded ? &funcs : nullptr;
++}
++
++inline std::mutex& librehuGedKpiLock() {
++    static std::mutex lock;
++    return lock;
++}
++
++inline std::unordered_map<const void*, void*>& librehuGedKpiHandles() {
++    static std::unordered_map<const void*, void*> handles;
++    return handles;
++}
++
++inline void* librehuGedKpiHandle(const void* core) {
++    std::lock_guard<std::mutex> guard(librehuGedKpiLock());
++    auto it = librehuGedKpiHandles().find(core);
++    return it == librehuGedKpiHandles().end() ? nullptr : it->second;
++}
++
++inline void librehuGedKpiCreate(const void* core, uint64_t id) {
++    const LibrehuGedKpiFuncs* funcs = librehuGedKpiFuncs();
++    if (funcs == nullptr) {
++        return;
++    }
++    void* gedHandle = funcs->create(id);
++    if (gedHandle == nullptr) {
++        return;
++    }
++    std::lock_guard<std::mutex> guard(librehuGedKpiLock());
++    librehuGedKpiHandles()[core] = gedHandle;
++}
++
++inline void librehuGedKpiDestroy(const void* core) {
++    const LibrehuGedKpiFuncs* funcs = librehuGedKpiFuncs();
++    if (funcs == nullptr) {
++        return;
++    }
++    void* gedHandle = nullptr;
++    {
++        std::lock_guard<std::mutex> guard(librehuGedKpiLock());
++        auto it = librehuGedKpiHandles().find(core);
++        if (it == librehuGedKpiHandles().end()) {
++            return;
++        }
++        gedHandle = it->second;
++        librehuGedKpiHandles().erase(it);
++    }
++    funcs->destroy(gedHandle);
++}
++
++// Fence for GED: a duplicate of its fd (closed by the caller), or -1 without a fence.
++inline int librehuGedKpiFenceFd(const sp<Fence>& fence) {
++    return (fence.get() != nullptr && fence->isValid()) ? fence->dup() : -1;
++}
++
++inline intptr_t librehuGedKpiBuffer(const sp<GraphicBuffer>& buffer) {
++    return reinterpret_cast<intptr_t>(buffer->handle);
++}
++
++inline void librehuGedKpiDequeue(const void* core, int api, int pid, const sp<GraphicBuffer>& buffer,
++                                 const sp<Fence>& fence) {
++    const LibrehuGedKpiFuncs* funcs = librehuGedKpiFuncs();
++    void* gedHandle = funcs != nullptr ? librehuGedKpiHandle(core) : nullptr;
++    if (gedHandle == nullptr || buffer.get() == nullptr) {
++        return;
++    }
++    int fd = librehuGedKpiFenceFd(fence);
++    funcs->dequeue(gedHandle, api, fd, pid, librehuGedKpiBuffer(buffer));
++    if (fd >= 0) {
++        close(fd);
++    }
++}
++
++inline void librehuGedKpiQueue(const void* core, int api, int pid, const sp<GraphicBuffer>& buffer,
++                               const sp<Fence>& fence, int queued) {
++    const LibrehuGedKpiFuncs* funcs = librehuGedKpiFuncs();
++    void* gedHandle = funcs != nullptr ? librehuGedKpiHandle(core) : nullptr;
++    if (gedHandle == nullptr || buffer.get() == nullptr) {
++        return;
++    }
++    int fd = librehuGedKpiFenceFd(fence);
++    funcs->queue(gedHandle, api, fd, pid, queued, librehuGedKpiBuffer(buffer));
++    if (fd >= 0) {
++        close(fd);
++    }
++}
++
++inline void librehuGedKpiAcquire(const void* core, int pid, const sp<GraphicBuffer>& buffer) {
++    const LibrehuGedKpiFuncs* funcs = librehuGedKpiFuncs();
++    void* gedHandle = funcs != nullptr ? librehuGedKpiHandle(core) : nullptr;
++    if (gedHandle == nullptr || buffer.get() == nullptr) {
++        return;
++    }
++    funcs->acquire(gedHandle, pid, librehuGedKpiBuffer(buffer));
++}
++
++} // namespace android
++
++#endif // ANDROID_GUI_LIBREHU_GED_KPI_H
+--- a/libs/gui/BufferQueueCore.cpp
++++ b/libs/gui/BufferQueueCore.cpp
+@@ -39,6 +39,8 @@
+ 
+ #include <system/window.h>
+ 
++#include "LibrehuGedKpi.h"
++
+ namespace android {
+ 
+ // Macros for include BufferQueueCore information in log messages
+@@ -140,9 +142,12 @@
+             s++) {
+         mUnusedSlots.push_front(s);
+     }
++    librehuGedKpiCreate(this, mUniqueId);
+ }
+ 
+-BufferQueueCore::~BufferQueueCore() {}
++BufferQueueCore::~BufferQueueCore() {
++    librehuGedKpiDestroy(this);
++}
+ 
+ void BufferQueueCore::dumpState(const String8& prefix, String8* outResult) const {
+     std::lock_guard<std::mutex> lock(mMutex);
+--- a/libs/gui/BufferQueueConsumer.cpp
++++ b/libs/gui/BufferQueueConsumer.cpp
+@@ -42,6 +42,8 @@
+ 
+ #include <system/window.h>
+ 
++#include "LibrehuGedKpi.h"
++
+ namespace android {
+ 
+ // Macros for include BufferQueueCore information in log messages
+@@ -275,6 +277,7 @@
+                 mSlots[slot].mBufferState.acquire();
+             }
+             mSlots[slot].mFence = Fence::NO_FENCE;
++            librehuGedKpiAcquire(mCore.get(), mCore->mConnectedPid, mSlots[slot].mGraphicBuffer);
+         }
+ 
+         // If the buffer has previously been acquired by the consumer, set
+--- a/libs/gui/BufferQueueProducer.cpp
++++ b/libs/gui/BufferQueueProducer.cpp
+@@ -42,6 +42,8 @@
+ 
+ #include <system/window.h>
+ 
++#include "LibrehuGedKpi.h"
++
+ namespace android {
+ 
+ // Macros for include BufferQueueCore information in log messages
+@@ -613,6 +615,9 @@
+     }
+     addAndGetFrameTimestamps(nullptr, outTimestamps);
+ 
++    librehuGedKpiDequeue(mCore.get(), mCore->mConnectedApi, mCore->mConnectedPid,
++                         mSlots[*outSlot].mGraphicBuffer, *outFence);
++
+     return returnFlags;
+ }
+ 
+@@ -1009,6 +1014,9 @@
+                 static_cast<int32_t>(mCore->mQueue.size()));
+ #ifndef NO_BINDER
+         mCore->mOccupancyTracker.registerOccupancyChange(mCore->mQueue.size());
++        librehuGedKpiQueue(mCore.get(), mCore->mConnectedApi, mCore->mConnectedPid,
++                           mSlots[slot].mGraphicBuffer, acquireFence,
++                           static_cast<int>(mCore->mQueue.size()));
+ #endif
+         // Take a ticket for the callback functions
+         callbackTicket = mNextCallbackTicket++;
