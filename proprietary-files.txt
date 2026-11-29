@@ -91,4 +91,4 @@ lib64/libmetazone.so
 # YGPS, outil de test GNSS de MediaTek (/system/app du stock, UID android.uid.phone : re-signe avec la cle plateforme,
 # module) : desodexe de oat/arm64/YGPS.vdex et repris du depot android_vendor_jancar_ac8257_demo. Epingle (|sha1) :
 # extract-files.sh garde cet APK au lieu du stock sans code (voir le README du depot vendor).
--app/YGPS/YGPS.apk|e116fc47eca4e5ee831a7268b58ecae4fa1dce2f
+-app/YGPS/YGPS.apk|bb656da5d7eb9adf7cb61a7b8f1ee1bba75c9bc4
