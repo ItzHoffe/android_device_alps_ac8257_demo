@@ -1,0 +1,76 @@
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -4257,6 +4257,46 @@
+     return BAD_VALUE;
+ }
+ 
++// librehuFmDirectVolume (LibreHU, UJC201): the Autochips / MediaTek audio HAL sets the volume of its direct FM path
++// (audio patch FM tuner -> speaker, without any AudioFlinger track) to 0 when the patch is created, then waits for the
++// policy to set it. The MediaTek policy of the stock ROM (libaudiopolicycustomextensions.so of UJC201-V1.151R6,
++// fm_applyGainFromCheckAndSetVolume, called from checkAndSetVolume) sends the music volume, in dB, as the gain of
++// the FM tuner port of that patch, at each music volume change. Same here through the HAL key "SetFmVolume" (0..1,
++// the amplitude of that volume), at each music volume change of the primary output and when the patch is created:
++// without it, the direct FM mode of the radio apps was silent under LineageOS.
++static float gLibrehuMusicVolumeDb = 0.0f;
++static bool gLibrehuMusicVolumeKnown = false;
++
++static bool librehuIsFmTunerSource(const struct audio_port_config &source)
++{
++    return source.type == AUDIO_PORT_TYPE_DEVICE && source.ext.device.type == AUDIO_DEVICE_IN_FM_TUNER;
++}
++
++static bool librehuHasFmTunerPatch(const AudioPatchCollection &patches)
++{
++    for (size_t i = 0; i < patches.size(); i++) {
++        const struct audio_patch &p = patches.valueAt(i)->mPatch;
++        for (unsigned int j = 0; j < p.num_sources; j++) {
++            if (librehuIsFmTunerSource(p.sources[j])) {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
++static void librehuSendFmVolume(AudioPolicyClientInterface *client, float volumeDb, int delayMs)
++{
++    float amplitude = volumeDb <= -758.0f ? 0.0f : powf(10.0f, volumeDb / 20.0f);
++    if (amplitude > 1.0f) {
++        amplitude = 1.0f;
++    } else if (amplitude < 0.0f) {
++        amplitude = 0.0f;
++    }
++    ALOGI("librehuFmDirectVolume: music %.1f dB -> SetFmVolume=%f", volumeDb, amplitude);
++    client->setParameters(AUDIO_IO_HANDLE_NONE, String8::format("SetFmVolume=%f", amplitude), delayMs);
++}
++
+ status_t AudioPolicyManager::createAudioPatch(const struct audio_patch *patch,
+                                               audio_patch_handle_t *handle,
+                                               uid_t uid)
+@@ -4643,6 +4683,10 @@
+     } else {
+         return BAD_VALUE;
+     }
++    // librehuFmDirectVolume: the HAL has just set the volume of the new FM path to 0.
++    if (gLibrehuMusicVolumeKnown && librehuIsFmTunerSource(patch->sources[0])) {
++        librehuSendFmVolume(mpClientInterface, gLibrehuMusicVolumeDb, 0);
++    }
+     return NO_ERROR;
+ }
+ 
+@@ -7372,6 +7416,15 @@
+     outputDesc->setVolume(
+             volumeDb, muted, volumeSource, curves.getStreamTypes(), deviceTypes, delayMs, force);
+ 
++    // librehuFmDirectVolume: the music volume of the primary output drives the direct FM path.
++    if (volumeSource == toVolumeSource(AUDIO_STREAM_MUSIC) && outputDesc.get() == mPrimaryOutput.get()) {
++        gLibrehuMusicVolumeDb = volumeDb;
++        gLibrehuMusicVolumeKnown = true;
++        if (librehuHasFmTunerPatch(mAudioPatches)) {
++            librehuSendFmVolume(mpClientInterface, volumeDb, delayMs);
++        }
++    }
++
+     if (outputDesc == mPrimaryOutput && (isVoiceVolSrc || isBtScoVolSrc)) {
+         float voiceVolume;
+         // Force voice volume to max or mute for Bluetooth SCO as other attenuations are managed by the headset
