@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Paquet Vulkan de LibreHU (espace utilisateur PowerVR DDK 1.11, zip TWRP librehu_gpu_ddk111_twrp.zip) dans
-# prebuilt/gpu/, depuis la release latest-rc-4.19.325-vulkan du depot du noyau (construit et teste par sa CI :
+# prebuilt/gpu/, depuis la release latest-rc-4.19.325 (sinon latest-rc-4.19.325-vulkan) du depot du noyau (construit et teste par sa CI :
 # tools/gpu/make_vulkan_package.py, tools/gpu/test_twrp_zips.sh). Pris par tools/make_flashable_zip.py (dossier gpu/
 # du zip) : le zip de la ROM lance son installateur a la fin (tools/flashable/update-binary.sh). Le paquet n'ecrase
 # aucun fichier du vendor et n'agit que sous un noyau -vulkan (ro.boot.librehu_gpu=1.11) : avec le noyau de la ROM, il
@@ -17,18 +17,19 @@ set -e
 MY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$MY_DIR/../prebuilt/gpu"
 REPO=LibreHU/android_kernel_autochips_ac8257_4.9
-TAG=latest-rc-4.19.325-vulkan
+# Release du noyau de la ROM d'abord (rc-4.19.325 a le pilote DDK 1.11 et sa CI construit le paquet depuis le
+# 29/11/2026), puis celle de la branche -vulkan (meme paquet) tant que la premiere ne l'a pas encore.
+TAGS="latest-rc-4.19.325 latest-rc-4.19.325-vulkan"
 ZIP=librehu_gpu_ddk111_twrp.zip
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
 TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors ${TOKEN:+-H "Authorization: Bearer $TOKEN"} \
-    -o "$T/release.json" "https://api.github.com/repos/$REPO/releases/tags/$TAG" || {
-    echo "release $TAG introuvable" >&2
-    exit 3
-}
-python3 - "$T" "$ZIP" <<'PY' || exit 3
+FOUND=
+for TAG in $TAGS; do
+    curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors ${TOKEN:+-H "Authorization: Bearer $TOKEN"} \
+        -o "$T/release.json" "https://api.github.com/repos/$REPO/releases/tags/$TAG" || continue
+    python3 - "$T" "$ZIP" <<'PY' || continue
 import json, sys
 t, zipname = sys.argv[1], sys.argv[2]
 assets = {a["name"]: a for a in json.load(open(f"{t}/release.json"))["assets"]}
@@ -40,6 +41,11 @@ with open(f"{t}/assets", "w") as f:
         d = a.get("digest") or ""
         f.write(f"{n} {a['browser_download_url']} {d[len('sha256:'):] if d.startswith('sha256:') else d}\n")
 PY
+    FOUND=$TAG
+    break
+done
+[ -n "$FOUND" ] || { echo "paquet Vulkan absent des releases $TAGS" >&2; exit 3; }
+echo "paquet Vulkan : release $FOUND"
 while read -r NAME URL DIGEST; do
     curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o "$T/$NAME" "$URL"
     SUM=$(sha256sum "$T/$NAME" | cut -d' ' -f1)

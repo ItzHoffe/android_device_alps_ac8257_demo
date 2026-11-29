@@ -7,7 +7,7 @@
 # vrai paquet (prebuilt/gpu/librehu_gpu_ddk111_twrp.zip, tools/fetch_vulkan.sh) sur un faux vendor stock, comme
 # tools/gpu/test_twrp_zips.sh du depot du noyau : les fichiers de reference du vendor sont des temoins dont les
 # empreintes remplacent celles du vendor stock dans une copie du paquet. Cas : installation (fichiers du manifeste en
-# place, fichiers stock intacts), reinstallation, LibreHU/no-vulkan-package (rien d'ecrit), paquet abime (refus, rien
+# place, fichiers stock intacts), reinstallation, LibreHU/no-vulkan-package (ignore : installe quand meme), paquet abime (refus, rien
 # d'ecrit), refus du paquet lui-meme (pilote Vulkan deja la : rien d'ecrit, l'etape rend une erreur que la ROM ignore).
 #   tools/ci/test_vulkan_step.sh [paquet]     (defaut : prebuilt/gpu/librehu_gpu_ddk111_twrp.zip)
 set -e
@@ -57,12 +57,6 @@ ok() { echo "OK   $1"; }
 ko() { echo "FAIL $1"; cat $T/out; exit 1; }
 untouched() { (cd $V && find . | sort) | cmp -s - $T/vendor.before || ko "$1: the vendor changed"; }
 
-touch $T/sdcard/LibreHU/no-vulkan-package
-sh $T/run.sh > $T/out 2>&1 || ko "no-vulkan-package: error"
-grep -q 'no-vulkan-package found' $T/out || ko "no-vulkan-package: message"
-untouched "no-vulkan-package"; ok "LibreHU/no-vulkan-package: nothing written"
-rm $T/sdcard/LibreHU/no-vulkan-package
-
 cp $T/rom/info/SHA256SUMS $T/sums; sed -i 's/^./0/' $T/rom/info/SHA256SUMS; (cd $T/rom && zip -q -X $T/rom.zip info/SHA256SUMS)
 sh $T/run.sh > $T/out 2>&1 && ko "damaged package: accepted"
 grep -q 'package damaged (checksum)' $T/out || ko "damaged package: message"
@@ -84,4 +78,10 @@ grep -q '^on early-init && property:ro.boot.librehu_gpu=1.11$' $V/etc/init/libre
 ok "install: $(wc -l < $T/pkg/files/MANIFEST) files in place, stock files unchanged, rc only under ro.boot.librehu_gpu=1.11"
 sh $T/run.sh > $T/out 2>&1 && grep -q 'Previous installation' $T/out || ko "reinstall"
 ok "reinstall"
+# LibreHU/no-vulkan-package: no longer followed (the ROM's kernel has the DDK 1.11 driver), the package is installed
+touch $T/sdcard/LibreHU/no-vulkan-package
+sh $T/run.sh > $T/out 2>&1 || ko "no-vulkan-package: error"
+grep -q 'no-vulkan-package ignored' $T/out || ko "no-vulkan-package: message"
+grep -q 'Previous installation' $T/out || ko "no-vulkan-package: package not installed"
+rm $T/sdcard/LibreHU/no-vulkan-package; ok "LibreHU/no-vulkan-package: ignored, package installed"
 echo "vulkan step: all tests passed"

@@ -143,13 +143,12 @@ jobs:
           # WebRTC echo cancellation / noise reduction library (release ecnr-webrtc of LibreHU-flashablesZips) for the
           # zip's ecnr/: put in place of the maker's ECNR library next to libecnrhelper.so by update-binary
           tools/fetch_ecnr.sh || echo "::warning::no WebRTC ECNR library: ROM zip without it"
-          # Vulkan package (PowerVR DDK 1.11 user space, release latest-rc-4.19.325-vulkan of the kernel) for the zip's
-          # gpu/: installed by update-binary, inert under the ROM's kernel, active under a -vulkan kernel. Its step is
-          # tested on a fake stock vendor with the real package; a release still missing only leaves it out.
+          # Vulkan package (PowerVR DDK 1.11 user space, release latest-rc-4.19.325 of the kernel, else -vulkan) for the
+          # zip's gpu/: installed by update-binary. REQUIRED since 29/11/2026: the ROM's kernel (rc-4.19.325) has the
+          # DDK 1.11 driver and shows nothing without it. Its step is tested on a fake stock vendor with the real package.
           rc=0; tools/fetch_vulkan.sh || rc=$?
           if [ $rc = 0 ]; then tools/ci/test_vulkan_step.sh
-          elif [ $rc = 3 ]; then echo "::warning::no Vulkan package: ROM zip without it"
-          else exit $rc; fi
+          else echo "::error::no Vulkan package: the ROM's kernel (DDK 1.11) shows nothing without it"; exit 1; fi
           # WPA3 (SAE), OWE and named Wi-Fi Direct groups: wpa_supplicant with the supplicant HAL 1.2 of release
           # wifi-wpa3-17.1 (.github/workflows/wifi-wpa3.yml), into the zip's wifi/ (installed in /vendor by update-binary,
           # tools/flashable/wifi-wpa3.sh). Without it the ROM is built anyway, its installer leaves the stock supplicant.

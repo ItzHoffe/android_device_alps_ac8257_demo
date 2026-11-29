@@ -171,6 +171,13 @@ one kept: the repository's 10 GB of cache are shared), releases `lineage-17.1-<d
 
 ## Vulkan package in the zip (26/11/2026)
 
+**Since 29/11/2026, required**: the ROM's kernel (`rc-4.19.325`, which now holds the `rc-4.19.325-vulkan` branch)
+has the PowerVR DDK 1.11 GPU driver and shows nothing without this package. It is therefore always installed
+(`LibreHU/no-vulkan-package` is no longer followed), the CI refuses to build the ROM without it, and
+`tools/fetch_vulkan.sh` takes it from the `latest-rc-4.19.325` release (else `latest-rc-4.19.325-vulkan`). If the
+installation fails, the zip says so: flash `librehu_gpu_ddk111_twrp.zip` before rebooting. The text below is the
+state of 26/11.
+
 The ROM zip holds LibreHU's Vulkan package (`gpu/librehu_gpu_ddk111_twrp.zip`, PowerVR DDK 1.11 user space of the
 kernel's `latest-rc-4.19.325-vulkan` release, fetched by `tools/fetch_vulkan.sh`) and runs its own installer at the
 end, in a separate process: same checks as the zip flashed by hand, and a refusal leaves the ROM installed. The

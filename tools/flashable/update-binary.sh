@@ -7,7 +7,7 @@
 # applis du fabricant, le RRO MediaTek et l'ECNR uVoice apres les avoir sauvegardes dans la memoire interne (sauf
 # LibreHU/keep-vendor-apps ; README.md et restore.sh avec la sauvegarde), et met a sa place l'ECNR WebRTC de LibreHU
 # (annulation d'echo et reduction de bruit des appels ; sauf LibreHU/no-ecnr-webrtc), et installe le paquet Vulkan
-# (inactif sous le noyau de la ROM, actif sous un noyau -vulkan ; sauf LibreHU/no-vulkan-package). Ne touche jamais
+# (obligatoire : le noyau de la ROM a le pilote GPU PowerVR DDK 1.11 depuis le 29/11/2026). Ne touche jamais
 # vbmeta : s'arrete sans rien ecrire si sa verification n'est pas desactivee. N'efface pas /data.
 OUTFD=$2
 ZIPFILE=$3
@@ -617,20 +617,19 @@ odm_sepolicy_install() {
 }
 odm_sepolicy_install || ui_print "SELinux GED: policy not installed, the rest of the ROM is (the GPU works without it)"
 
-# --- Vulkan (paquet librehu_gpu_ddk111_twrp.zip de la release latest-rc-4.19.325-vulkan du noyau, dossier gpu/ du zip,
+# --- Vulkan (paquet librehu_gpu_ddk111_twrp.zip de la release latest-rc-4.19.325 du noyau, dossier gpu/ du zip,
 # tools/fetch_vulkan.sh) : espace utilisateur PowerVR DDK 1.11 a cote du vendor stock, sans en ecraser aucun fichier.
-# Il ne s'active que sous un noyau -vulkan (ro.boot.librehu_gpu=1.11 : /vendor/etc/init/librehu_gpu_ddk111.rc) ; avec
-# le noyau de cette ROM, rien ne change, et flasher ensuite le noyau -vulkan suffit pour avoir Vulkan. Lance avec son
-# propre installateur (memes verifications que flashe a la main), dans un processus a part : un refus laisse la ROM
-# installee. Il monte et demonte lui-meme vendor et system. Sauf LibreHU/no-vulkan-package dans la memoire interne.
+# Il s'active sous un noyau qui a le pilote DDK 1.11 (ro.boot.librehu_gpu=1.11 : /vendor/etc/init/librehu_gpu_ddk111.rc),
+# c'est-a-dire le noyau de cette ROM depuis le merge de rc-4.19.325-vulkan dans rc-4.19.325 (29/11/2026) : sans lui,
+# l'ecran reste noir. Toujours installe (LibreHU/no-vulkan-package n'est plus suivi). Lance avec son propre
+# installateur (memes verifications que flashe a la main), dans un processus a part. Il monte et demonte lui-meme
+# vendor et system.
 vulkan_install() {
 	unzip -o -q "$ZIPFILE" 'gpu/librehu_gpu_ddk111_twrp.zip' -d $TMPD 2>/dev/null
 	VZ=$TMPD/gpu/librehu_gpu_ddk111_twrp.zip
-	[ -f $VZ ] || { ui_print "Vulkan: no package in this zip"; return 0; }
+	[ -f $VZ ] || { ui_print "Vulkan: no package in this zip"; return 1; }
 	if [ -f $SDCARD/LibreHU/no-vulkan-package ]; then
-		ui_print "Vulkan: LibreHU/no-vulkan-package found: package not installed"
-		rm -rf $TMPD/gpu
-		return 0
+		ui_print "Vulkan: LibreHU/no-vulkan-package ignored: this ROM's kernel (PowerVR DDK 1.11) needs the package"
 	fi
 	E=$(grep ' gpu/librehu_gpu_ddk111_twrp.zip$' $TMPD/info/SHA256SUMS | cut -d' ' -f1)
 	[ -n "$E" ] && [ "$(sha256sum $VZ | cut -d' ' -f1)" = "$E" ] || { ui_print "Vulkan: package damaged (checksum)"; return 1; }
@@ -639,7 +638,7 @@ vulkan_install() {
 	sync
 	if [ $MOUNTED_VEN = 1 ]; then umount $VENMNT 2>/dev/null && MOUNTED_VEN=0; fi
 	ui_print " "
-	ui_print "Vulkan package (inactive with this ROM's kernel, active with a -vulkan kernel):"
+	ui_print "Vulkan package (needed by this ROM's kernel, PowerVR DDK 1.11):"
 	ui_print "-----------------------------------------------------------"
 	sh $VX/META-INF/com/google/android/update-binary 3 "$OUTFD" $VZ
 	_rc=$?
@@ -647,7 +646,13 @@ vulkan_install() {
 	rm -rf $VX $TMPD/gpu
 	return $_rc
 }
-vulkan_install || ui_print "Vulkan: package not installed, the rest of the ROM is (Vulkan only matters with a -vulkan kernel)"
+if ! vulkan_install; then
+	ui_print " "
+	ui_print "WARNING: Vulkan package NOT installed."
+	ui_print "This ROM's kernel (PowerVR DDK 1.11) shows nothing without it:"
+	ui_print "flash librehu_gpu_ddk111_twrp.zip (kernel release latest-rc-4.19.325)"
+	ui_print "BEFORE rebooting."
+fi
 
 # --- /data : jamais effacee ici
 if [ -f /data/system/packages.xml ] && ! grep -q "org.lineageos" /data/system/packages.xml 2>/dev/null; then

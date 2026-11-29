@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import os
 import struct
+import sys
 import zipfile
 
 SPARSE_MAGIC = 0xED26FF3A
@@ -183,15 +184,16 @@ def main():
             z.write(b32, "boot32/librehu_boot32_twrp.zip")
             boot_sums.append(f"{sha256(b32)}  boot32/librehu_boot32_twrp.zip")
 
-        # paquet Vulkan (espace utilisateur PowerVR DDK 1.11, release latest-rc-4.19.325-vulkan du noyau,
-        # tools/fetch_vulkan.sh) : son installateur est lance par update-binary a la fin ; sans effet sous le noyau de
-        # la ROM, Vulkan des qu'un noyau -vulkan est flashe
+        # paquet Vulkan (espace utilisateur PowerVR DDK 1.11, release latest-rc-4.19.325 du noyau, tools/fetch_vulkan.sh) :
+        # son installateur est lance par update-binary a la fin ; OBLIGATOIRE depuis le 29/11/2026 (le noyau de la ROM a
+        # le pilote DDK 1.11 : ecran noir sans lui)
         gpu = os.path.join(a.prebuilt, "gpu", "librehu_gpu_ddk111_twrp.zip")
         if os.path.isfile(gpu):
             z.write(gpu, "gpu/librehu_gpu_ddk111_twrp.zip")
             boot_sums.append(f"{sha256(gpu)}  gpu/librehu_gpu_ddk111_twrp.zip")
         else:
-            print("prebuilt/gpu missing: zip without the Vulkan package (tools/fetch_vulkan.sh)")
+            sys.exit("prebuilt/gpu missing: the ROM's kernel (PowerVR DDK 1.11) needs the Vulkan package "
+                     "(tools/fetch_vulkan.sh)")
 
         add_bytes("info/build", (a.build or "unknown") + "\n")
         if a.lineage_version:
