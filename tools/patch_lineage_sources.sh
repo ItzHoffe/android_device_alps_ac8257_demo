@@ -80,6 +80,20 @@
 #    l'appli Bluetooth : la connexion HFP est declaree VoIP (Telecom choisit alors MODE_IN_COMMUNICATION) et les cles
 #    deviennent atc_hfp_*, si ro.librehu.hfp_atc_keys vaut bluetooth (device.mk). Limite connue : un appel en conference
 #    (deux appels fusionnes) n'a pas de mode VoIP dans l'API de Telecom (android.telecom.Conference).
+# 10. frameworks/av (lineage-patches/frameworks_av, 0002) : son des appels Bluetooth presque muet. Le HAL audio
+#    Autochips joue le son d'appel (HFP, voie interne AUX_LINE) au volume Set_BT_Phone_Volume (0..10000, 80 tant que
+#    personne ne l'a regle). L'AudioFlinger MediaTek du stock (libaudioflinger.so V1.151R6, setStreamVolume) l'envoie
+#    a chaque volume du flux appel : volume x 10000. Le correctif fait de meme (marqueur librehuBtPhoneVolume).
+# 11. frameworks/av (lineage-patches/frameworks_av, 0003) : radio FM muette en mode direct (patch audio FM tuner ->
+#    haut-parleurs, sans piste AudioFlinger). Le HAL met ce volume a 0 a la creation du patch et attend la gestion
+#    audio ; celle du stock (libaudiopolicycustomextensions.so, fm_applyGainFromCheckAndSetVolume) envoie le volume
+#    media en dB a chaque changement. Le correctif envoie SetFmVolume (amplitude 0..1) au changement du volume media
+#    de la sortie principale et a la creation du patch (marqueur librehuFmDirectVolume).
+# 12. frameworks/native (lineage-patches/frameworks_native, 0002) : informations d'images pour le pilote GPU GED de
+#    MediaTek (GED KPI : frequence du GPU et relance du CPU calees sur les images ; noyaux 4.9 et 4.19 compiles avec
+#    MTK_GED_KPI). La libgui MediaTek du stock (classe GedKpiDebug) les donne a chaque dequeue / queue / acquire par
+#    /system/lib*/libged_kpi.so (depot vendor) ; la libgui d'AOSP non. Le correctif fait de meme, charge a la demande
+#    (sans la bibliotheque : sans effet), poignees hors de BufferQueueCore (ABI inchangee) ; marqueur librehuGedKpi.
 
 set -e
 TOP=${ANDROID_BUILD_TOP:-$PWD}
@@ -168,5 +182,14 @@ apply_patch frameworks/opt/net/wifi service/java/com/android/server/wifi/WifiCon
 # 9.
 apply_patch packages/apps/Bluetooth src/com/android/bluetooth/hfpclient/connserv/HfpClientConnection.java librehuHfpVoipAudioMode \
     "$PATCHES/packages_apps_Bluetooth/0002-librehu-hfp-call-audio-autochips.patch" "audio des appels Bluetooth (voie Autochips)"
+# 10.
+apply_patch frameworks/av services/audioflinger/AudioFlinger.cpp librehuBtPhoneVolume \
+    "$PATCHES/frameworks_av/0002-librehu-bt-phone-volume.patch" "volume du son des appels Bluetooth (Set_BT_Phone_Volume)"
+# 11.
+apply_patch frameworks/av services/audiopolicy/managerdefault/AudioPolicyManager.cpp librehuFmDirectVolume \
+    "$PATCHES/frameworks_av/0003-librehu-fm-direct-volume.patch" "volume de la radio FM en mode direct (SetFmVolume)"
+# 12.
+apply_patch frameworks/native libs/gui/BufferQueueProducer.cpp librehuGedKpi \
+    "$PATCHES/frameworks_native/0002-librehu-ged-kpi.patch" "informations d'images pour le GPU MediaTek (GED KPI)"
 
 exit $TODO

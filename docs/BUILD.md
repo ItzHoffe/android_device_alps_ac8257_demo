@@ -161,6 +161,11 @@ device/alps/ac8257_demo/tools/patch_lineage_sources.sh
     image et tactile tournent ensemble.
   - `frameworks/base` (`tools/lineage-patches`) : rétroéclairage Jancar inversé (`lcd-backlight` 0 = maximum, 179 =
     minimum) ; `LightsService` convertit la luminosité d'Android (`ro.librehu.backlight_inverted`).
+  - `frameworks/av` et `frameworks/native` (`tools/lineage-patches`, comme la ROM stock V1.151R6) : volume du son des
+    appels Bluetooth envoyé au HAL (`Set_BT_Phone_Volume` = volume d'appel × 10000, sinon 80 / 10000) ; volume de la
+    radio FM en mode direct (`SetFmVolume` au changement du volume média et à la création du patch FM, sinon muet) ;
+    images signalées au pilote GPU GED de MediaTek par `libged_kpi.so` (GED KPI). Détails :
+    `tools/patch_lineage_sources.sh`.
   - `system/vold` (`tools/lineage-patches`) : clés USB d'un Mac. Partitions MBR 0xaf et GPT Apple HFS+ / APFS
     acceptées comme volumes publics, APFS reconnu à sa signature (blkid ne le connaît pas), HFS / HFS+ montés au nom
     de `media_rw` comme le FAT, APFS en lecture seule ; monté seulement si le noyau a le système de fichiers.
