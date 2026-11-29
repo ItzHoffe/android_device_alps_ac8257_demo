@@ -57,6 +57,7 @@ lib/libwatermark_jni.so
 lib/libwatermark_service.so
 lib/libdpframework_mtk.so
 lib/libged_sys.so
+lib/libged_kpi.so
 lib/libgralloc_extra_sys.so
 lib/libgraphics2d_ext.so
 lib/libion_mtk_sys.so
@@ -72,6 +73,7 @@ lib64/libwatermark_jni.so
 lib64/libwatermark_service.so
 lib64/libdpframework_mtk.so
 lib64/libged_sys.so
+lib64/libged_kpi.so
 lib64/libgralloc_extra_sys.so
 lib64/libgraphics2d_ext.so
 lib64/libion_mtk_sys.so
