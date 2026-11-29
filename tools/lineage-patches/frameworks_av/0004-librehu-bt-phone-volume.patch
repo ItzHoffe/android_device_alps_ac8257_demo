@@ -1,0 +1,23 @@
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -1429,6 +1429,20 @@
+     }
+     volumeInterface->setStreamVolume(stream, value);
+ 
++    // librehuBtPhoneVolume (LibreHU, UJC201): the MediaTek / Autochips AudioFlinger of the stock ROM
++    // (libaudioflinger.so of UJC201-V1.151R6, setStreamVolume) sends the voice call volume to the primary HAL as
++    // "Set_BT_Phone_Volume=<volume x 10000>". The HAL applies it to its internal stream of the Bluetooth hands-free
++    // calls (AUX_LINE output, 0..10000, 80 when never set): without it, those calls were almost inaudible.
++    if (stream == AUDIO_STREAM_VOICE_CALL && mPrimaryHardwareDev != nullptr) {
++        float scaled = value * 10000.0f;
++        int btPhoneVolume = scaled < 0.0f ? 0 : (scaled > 10000.0f ? 10000 : static_cast<int>(scaled));
++        AutoMutex hwLock(mHardwareLock);
++        mHardwareStatus = AUDIO_HW_SET_PARAMETER;
++        mPrimaryHardwareDev->hwDevice()->setParameters(
++                String8::format("Set_BT_Phone_Volume=%d", btPhoneVolume));
++        mHardwareStatus = AUDIO_HW_IDLE;
++    }
++
+     return NO_ERROR;
+ }
+ 
