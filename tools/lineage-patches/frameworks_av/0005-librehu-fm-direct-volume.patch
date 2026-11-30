@@ -1,16 +1,19 @@
 --- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
 +++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
-@@ -4915,6 +4915,46 @@
+@@ -4915,6 +4915,75 @@
      return BAD_VALUE;
  }
  
 +// librehuFmDirectVolume (LibreHU, UJC201): the Autochips / MediaTek audio HAL sets the volume of its direct FM path
 +// (audio patch FM tuner -> speaker, without any AudioFlinger track) to 0 when the patch is created, then waits for the
 +// policy to set it. The MediaTek policy of the stock ROM (libaudiopolicycustomextensions.so of UJC201-V1.151R6,
-+// fm_applyGainFromCheckAndSetVolume, called from checkAndSetVolume) sends the music volume, in dB, as the gain of
-+// the FM tuner port of that patch, at each music volume change. Same here through the HAL key "SetFmVolume" (0..1,
-+// the amplitude of that volume), at each music volume change of the primary output and when the patch is created:
-+// without it, the direct FM mode of the radio apps was silent under LineageOS.
++// fm_applyGainFromCheckAndSetVolume, called from checkAndSetVolume) sends the music volume, in dB, as a gain through
++// setAudioPortConfig, at each music volume change. Read in the HAL (audio.primary.ac8257.so,
++// AudioALSAHardware::setAudioPortConfig): it takes a DEVICE port config of role SINK whose device is the sink of an
++// FM tuner patch, with the GAIN flag, a non-zero gain mode and gain.values[0] = volume in dB (10^(dB/20) applied, 0
++// under -757 dB). Its "SetFmVolume" key is ignored while persist.vendor.audiohal.audio_patch_fm keeps its default
++// (1). Same here, at each music volume change of the primary output and when the FM patch is created: without it,
++// the direct FM mode of the radio apps was silent under LineageOS.
 +static float gLibrehuMusicVolumeDb = 0.0f;
 +static bool gLibrehuMusicVolumeKnown = false;
 +
@@ -19,46 +22,73 @@
 +    return source.type == AUDIO_PORT_TYPE_DEVICE && source.ext.device.type == AUDIO_DEVICE_IN_FM_TUNER;
 +}
 +
-+static bool librehuHasFmTunerPatch(const AudioPatchCollection &patches)
++static bool librehuIsFmTunerPatch(const struct audio_patch &p)
 +{
-+    for (size_t i = 0; i < patches.size(); i++) {
-+        const struct audio_patch &p = patches.valueAt(i)->mPatch;
-+        for (unsigned int j = 0; j < p.num_sources; j++) {
-+            if (librehuIsFmTunerSource(p.sources[j])) {
-+                return true;
-+            }
++    for (unsigned int j = 0; j < p.num_sources; j++) {
++        if (librehuIsFmTunerSource(p.sources[j])) {
++            return true;
 +        }
 +    }
 +    return false;
 +}
 +
-+static void librehuSendFmVolume(AudioPolicyClientInterface *client, float volumeDb, int delayMs)
++static bool librehuHasFmTunerPatch(const AudioPatchCollection &patches)
 +{
-+    float amplitude = volumeDb <= -758.0f ? 0.0f : powf(10.0f, volumeDb / 20.0f);
-+    if (amplitude > 1.0f) {
-+        amplitude = 1.0f;
-+    } else if (amplitude < 0.0f) {
-+        amplitude = 0.0f;
++    for (size_t i = 0; i < patches.size(); i++) {
++        if (librehuIsFmTunerPatch(patches.valueAt(i)->mPatch)) {
++            return true;
++        }
 +    }
-+    ALOGI("librehuFmDirectVolume: music %.1f dB -> SetFmVolume=%f", volumeDb, amplitude);
-+    client->setParameters(AUDIO_IO_HANDLE_NONE, String8::format("SetFmVolume=%f", amplitude), delayMs);
++    return false;
 +}
 +
++static void librehuSendFmVolume(AudioPolicyClientInterface *client, const AudioPatchCollection &patches,
++                                float volumeDb, int delayMs)
++{
++    // The HAL mutes the path under -757 dB; the stock policy truncates the dB value to an integer.
++    int gainDb = volumeDb <= -758.0f ? -758 : static_cast<int>(volumeDb);
++    if (gainDb > 0) {
++        gainDb = 0;
++    }
++    for (size_t i = 0; i < patches.size(); i++) {
++        const struct audio_patch &p = patches.valueAt(i)->mPatch;
++        if (!librehuIsFmTunerPatch(p)) {
++            continue;
++        }
++        for (unsigned int j = 0; j < p.num_sinks; j++) {
++            if (p.sinks[j].type != AUDIO_PORT_TYPE_DEVICE) {
++                continue;
++            }
++            struct audio_port_config config = p.sinks[j];
++            config.role = AUDIO_PORT_ROLE_SINK;
++            config.config_mask |= AUDIO_PORT_CONFIG_GAIN;
++            config.gain.index = 0;
++            config.gain.mode = AUDIO_GAIN_MODE_JOINT;
++            config.gain.channel_mask = config.channel_mask;
++            config.gain.values[0] = gainDb;
++            config.gain.ramp_duration_ms = 0;
++            ALOGI("librehuFmDirectVolume: music %.1f dB -> FM path gain %d dB on sink device 0x%x", volumeDb, gainDb,
++                  static_cast<unsigned int>(config.ext.device.type));
++            client->setAudioPortConfig(&config, delayMs);
++        }
++    }
++}
  status_t AudioPolicyManager::createAudioPatch(const struct audio_patch *patch,
                                                audio_patch_handle_t *handle,
                                                uid_t uid)
-@@ -5310,6 +5350,10 @@
+@@ -5310,6 +5379,11 @@
      } else {
          return BAD_VALUE;
      }
-+    // librehuFmDirectVolume: the HAL has just set the volume of the new FM path to 0.
-+    if (gLibrehuMusicVolumeKnown && librehuIsFmTunerSource(patch->sources[0])) {
-+        librehuSendFmVolume(mpClientInterface, gLibrehuMusicVolumeDb, 0);
++    // librehuFmDirectVolume: the HAL has just set the volume of the new FM path to 0. The installed patches are
++    // checked (the caller's source config may only carry the port id, not the device type).
++    if (gLibrehuMusicVolumeKnown && librehuHasFmTunerPatch(mAudioPatches)) {
++        librehuSendFmVolume(mpClientInterface, mAudioPatches, gLibrehuMusicVolumeDb, 0);
 +    }
      return NO_ERROR;
  }
  
-@@ -8043,6 +8087,15 @@
+@@ -8043,6 +8117,15 @@
      outputDesc->setVolume(volumeDb, muted, volumeSource, curves.getStreamTypes(),
              deviceTypes, delayMs, force, isVoiceVolSrc);
  
@@ -67,7 +97,7 @@
 +        gLibrehuMusicVolumeDb = volumeDb;
 +        gLibrehuMusicVolumeKnown = true;
 +        if (librehuHasFmTunerPatch(mAudioPatches)) {
-+            librehuSendFmVolume(mpClientInterface, volumeDb, delayMs);
++            librehuSendFmVolume(mpClientInterface, mAudioPatches, volumeDb, delayMs);
 +        }
 +    }
 +
