@@ -163,7 +163,8 @@ device/alps/ac8257_demo/tools/patch_lineage_sources.sh
     minimum); `LightsService` converts Android's brightness (`ro.librehu.backlight_inverted`).
   - `frameworks/av` and `frameworks/native` (`tools/lineage-patches`, as the stock ROM V1.151R6): Bluetooth call volume
     sent to the HAL (`Set_BT_Phone_Volume` = call volume × 10000, otherwise 80 / 10000); FM radio volume in direct mode
-    (`SetFmVolume` at each media volume change and when the FM patch is created, otherwise silent); frames given to
+    (gain in dB sent with `setAudioPortConfig` to the speaker of the FM patch, at each media volume change and when the
+    patch is created, otherwise silent; the HAL ignores `SetFmVolume`); frames given to
     the MediaTek GED GPU driver through `libged_kpi.so` (GED KPI). Details: `tools/patch_lineage_sources.sh`.
   - `system/vold` (`tools/lineage-patches`): USB drives from a Mac. MBR type 0xaf and Apple HFS+ / APFS GPT partitions
     become public volumes, APFS is recognised by its signature (blkid does not know it), HFS / HFS+ are mounted for

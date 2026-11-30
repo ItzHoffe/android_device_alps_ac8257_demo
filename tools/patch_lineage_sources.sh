@@ -87,8 +87,10 @@
 # 11. frameworks/av (lineage-patches/frameworks_av, 0003) : radio FM muette en mode direct (patch audio FM tuner ->
 #    haut-parleurs, sans piste AudioFlinger). Le HAL met ce volume a 0 a la creation du patch et attend la gestion
 #    audio ; celle du stock (libaudiopolicycustomextensions.so, fm_applyGainFromCheckAndSetVolume) envoie le volume
-#    media en dB a chaque changement. Le correctif envoie SetFmVolume (amplitude 0..1) au changement du volume media
-#    de la sortie principale et a la creation du patch (marqueur librehuFmDirectVolume).
+#    media en dB a chaque changement. Le correctif envoie ce gain par setAudioPortConfig (port haut-parleur du patch
+#    FM, gain en dB, comme le stock ; lu dans le HAL : la cle SetFmVolume y est ignoree tant que
+#    persist.vendor.audiohal.audio_patch_fm vaut 1) au changement du volume media de la sortie principale et a la
+#    creation du patch (marqueur librehuFmDirectVolume).
 # 12. frameworks/native (lineage-patches/frameworks_native, 0002) : informations d'images pour le pilote GPU GED de
 #    MediaTek (GED KPI : frequence du GPU et relance du CPU calees sur les images ; noyaux 4.9 et 4.19 compiles avec
 #    MTK_GED_KPI). La libgui MediaTek du stock (classe GedKpiDebug) les donne a chaque dequeue / queue / acquire par
@@ -187,7 +189,7 @@ apply_patch frameworks/av services/audioflinger/AudioFlinger.cpp librehuBtPhoneV
     "$PATCHES/frameworks_av/0002-librehu-bt-phone-volume.patch" "volume du son des appels Bluetooth (Set_BT_Phone_Volume)"
 # 11.
 apply_patch frameworks/av services/audiopolicy/managerdefault/AudioPolicyManager.cpp librehuFmDirectVolume \
-    "$PATCHES/frameworks_av/0003-librehu-fm-direct-volume.patch" "volume de la radio FM en mode direct (SetFmVolume)"
+    "$PATCHES/frameworks_av/0003-librehu-fm-direct-volume.patch" "volume de la radio FM en mode direct (setAudioPortConfig)"
 # 12.
 apply_patch frameworks/native libs/gui/BufferQueueProducer.cpp librehuGedKpi \
     "$PATCHES/frameworks_native/0002-librehu-ged-kpi.patch" "informations d'images pour le GPU MediaTek (GED KPI)"
