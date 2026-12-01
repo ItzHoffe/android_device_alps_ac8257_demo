@@ -242,6 +242,11 @@ ROM, the service starts it).
 
 ## Known risks
 
+**Standby failing when the default network goes away (fixed on 01/12/2026, LibreHU-service#4).** When the default
+network (Wi-Fi, the phone's USB tethering, 4G) goes away with no replacement, `ConnectivityService` holds a wake lock
+(`ensureNetworkTransitionWakelock`) for `config_networkTransitionTimeout`, 60 s in AOSP: the standby turns the radios
+off, the SoC no longer slept before the MCU's 40 s and LibreHU-service shut the unit down. The ROM sets 1 s (RRO `overlay-rro/LibreHUConnectivityOverlay`, Connectivity module).
+
 Tries of the CI builds of 12/11/2026 (TWRP zip, vbmeta with both options): boot menu, then the unit reboots to
 fastboot, twice. LineageOS's init hit two fatal errors, found off the unit in the sources; its `LOG(FATAL)` reboots to
 the bootloader (`system/core/init/log.cpp`).
