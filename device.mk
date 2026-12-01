@@ -14,6 +14,8 @@ PRODUCT_SHIPPING_API_LEVEL := 28
 PRODUCT_PACKAGES += LibreHUWifiOverlay
 # Partage de connexion Android 11+ (overlay-rro/LibreHUTetheringOverlay : ap\d, bt-dun du module Tethering)
 PRODUCT_PACKAGES += LibreHUTetheringOverlay
+# Verrou de transition reseau 1 s au lieu de 60 s (overlay-rro/LibreHUConnectivityOverlay, veille, LibreHU-service#4)
+PRODUCT_PACKAGES += LibreHUConnectivityOverlay
 
 # Android 12+ : les APK prebuilt LibreHU declarent des <uses-library> optionnelles (androidx.window.*) inconnues
 # du build (run 44502045895 : « mismatch in the <uses-library> tags ») ; verification coupee.
