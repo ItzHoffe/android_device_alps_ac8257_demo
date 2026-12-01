@@ -10,8 +10,10 @@ Only for the **Jancar UJC201** (Autochips AC8257, product `ac8257_demo`, 1280 x 
 have another kernel, device tree or screen: do not install it on them.
 
 > **Userdebug builds**: adb answers without authorization and `adb root` is allowed (anyone who plugs into the USB
-> port gets a root shell); SELinux is permissive while the port is brought up. The zips are signed with the AOSP test
-> key, like the ROM.
+> port gets a root shell); SELinux is permissive while the port is brought up. Since 01/12/2026 the system apps of the
+> ROM are signed with LibreHU's private keys (release-keys), no longer the public AOSP test keys; the zip stays signed
+> with the AOSP test key during the transition (the Updates app of an older ROM still accepts it). Updating over a
+> test-keys ROM without wiping data: Android keeps the data.
 
 ## 1. Download
 
