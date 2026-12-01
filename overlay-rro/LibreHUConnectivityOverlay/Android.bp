@@ -1,0 +1,10 @@
+// LibreHU : verrou de transition reseau de ConnectivityService (ensureNetworkTransitionWakelock) tenu 1 s au lieu de
+// 60 s quand le reseau par defaut disparait sans remplacant (Android 12 et plus : config_networkTransitionTimeout est
+// dans le module Connectivity, com.android.connectivity.resources, overlayable ServiceConnectivityResourcesConfig ;
+// framework-res jusqu'a Android 11). La veille coupe les radios (mode avion) et un telephone en partage USB tombe a
+// la suspension : 60 s depassaient les 40 s de la MCU, le SoC ne dormait jamais et le service eteignait l'unite
+// (30/11/2026, LibreHU/LibreHU-service#4).
+runtime_resource_overlay {
+    name: "LibreHUConnectivityOverlay",
+    product_specific: true,
+}
