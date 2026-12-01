@@ -9,6 +9,8 @@ name: LineageOS 17.1 build (lineage_ac8257_demo, experimental)
 # after the sync; sources in /mnt, output and ccache in /.
 # Outputs: the build log always; when it builds: a TWRP zip (tools/make_flashable_zip.py), system.img (sparse,
 # zstd) and the LibreHU boot images for fastboot.
+# Signing: the release-keys of LibreHU (secret LIBREHU_ROM_KEYS_B64, keys/rom of the private vault;
+# tools/ci/use_release_keys.sh); without the secret, or with the test_keys input, the public AOSP test-keys as before.
 on:
   push:
     branches: [lineage-17.1]
@@ -18,6 +20,10 @@ on:
         description: "Publish the build (release + Updater feed). Unticked: check build only, its images stay 14 days as an artifact (publish them later with the publish an existing build workflow)."
         type: boolean
         default: true
+      test_keys:
+        description: "Sign with the public AOSP test-keys instead of the LibreHU release-keys (secret LIBREHU_ROM_KEYS_B64)."
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -128,6 +134,24 @@ jobs:
           du -sh .repo; rm -rf .repo/project-objects .repo/projects
           du -sh /mnt/lineage; df -h / /mnt
 
+      # Release-keys of LibreHU (keys/rom of the private vault) in vendor/lineage-priv/keys, read by
+      # vendor/lineage/config/common.mk; otacerts.zip also trusts the AOSP testkey during the transition (phase 1: the
+      # zip stays signed with testkey, see the signature below). /home/runner/rom_keys says which keys the build used.
+      - name: ROM signing keys (tools/ci/use_release_keys.sh)
+        working-directory: /mnt/lineage
+        env:
+          LIBREHU_ROM_KEYS_B64: ${{ secrets.LIBREHU_ROM_KEYS_B64 }}
+          TEST_KEYS: ${{ inputs.test_keys }}
+        run: |
+          if [ "$TEST_KEYS" = true ]; then
+            echo "test_keys input: public AOSP test-keys"; echo test > /home/runner/rom_keys
+          elif [ -z "$LIBREHU_ROM_KEYS_B64" ]; then
+            echo "::warning::no LIBREHU_ROM_KEYS_B64 secret: public AOSP test-keys"; echo test > /home/runner/rom_keys
+          else
+            device/alps/ac8257_demo/tools/ci/use_release_keys.sh
+            echo release > /home/runner/rom_keys
+          fi
+
       - name: LibreHU apps (librehu/fetch_apks.sh), boot images (tools/fetch_kernel.sh), ViPER driver (tools/fetch_viper.sh), ECNR (tools/fetch_ecnr.sh), Vulkan package (tools/fetch_vulkan.sh)
         working-directory: /mnt/lineage/device/alps/ac8257_demo
         env:
@@ -233,6 +257,23 @@ jobs:
           cp /mnt/lineage/device/alps/ac8257_demo/prebuilt/boot-librehu-bootmenu.img \
              /mnt/lineage/device/alps/ac8257_demo/prebuilt/boot-librehu.img /home/runner/flash/
           cp $P/system/build.prop /home/runner/flash/build.prop || true
+          # Release-keys: framework-res.apk signed with the LibreHU platform key, otacerts.zip = releasekey + AOSP
+          # testkey (transition); else the build is not what the release notes say.
+          if [ "$(cat /home/runner/rom_keys)" = release ]; then
+            fp() { openssl x509 -noout -fingerprint -sha256 | cut -d= -f2; }
+            KD=/mnt/lineage/vendor/lineage-priv/keys
+            # v1 certificate (META-INF/CERT.RSA of signapk); none: only a warning, the zip check below still runs
+            FW=$( (unzip -p $P/system/framework/framework-res.apk 'META-INF/*.RSA' | openssl pkcs7 -inform DER -print_certs | fp) 2>/dev/null || true)
+            if [ -z "$FW" ]; then
+              echo "::warning::framework-res.apk: no v1 certificate to check"
+            elif [ "$FW" != "$(fp < $KD/platform.x509.pem)" ]; then
+              echo "::error::framework-res.apk not signed with the LibreHU platform key ($FW)"; exit 1
+            fi
+            OC=$(unzip -Z1 $P/system/etc/security/otacerts.zip | sort | tr '\n' ' ')
+            [ "$OC" = "releasekey.x509.pem testkey.x509.pem " ] || { echo "::error::otacerts.zip: $OC"; exit 1; }
+            [ "$(unzip -p $P/system/etc/security/otacerts.zip releasekey.x509.pem | fp)" = "$(fp < $KD/releasekey.x509.pem)" ] || { echo "::error::otacerts.zip: releasekey is not the LibreHU one"; exit 1; }
+            echo "release-keys: framework-res.apk $FW, otacerts.zip $OC"
+          fi
           # Android 10 on the Android 9 vendor: the VNDK 28 libraries must be in /system (PRODUCT_EXTRA_VNDK_VERSIONS).
           ls -d $P/system/lib64/vndk-28 $P/system/lib/vndk-28 $P/system/lib64/vndk-sp-28 || {
             echo "::error::no VNDK 28 libraries in /system: the vendor HALs would not load"; exit 1; }
@@ -256,15 +297,20 @@ jobs:
             /mnt/lineage/device/alps/ac8257_demo/prebuilt /home/runner/unsigned.zip \
             --build "lineage-17.1 $D, tree ${GITHUB_SHA::7}, kernel $(sed -n 's/^version=//p' /mnt/lineage/device/alps/ac8257_demo/prebuilt/modules/release.txt)" \
             --lineage-version "$V" $( [ -f /home/runner/wifi-wpa3/version ] && echo --wifi /home/runner/wifi-wpa3 )
-          # Signature du paquet entier (signapk -w) avec la cle de la ROM (test-keys : celle de otacerts.zip) : l'appli
-          # Updater de LineageOS refuse un paquet que RecoverySystem.verifyPackage ne verifie pas. TWRP l'installe
-          # comme avant. Le nom n'impose plus d'image de boot : le zip garde celle qui est installee (update-binary).
+          # Signature du paquet entier (signapk -w) avec la testkey AOSP : l'appli Updater de LineageOS refuse un
+          # paquet que RecoverySystem.verifyPackage ne verifie pas avec otacerts.zip de la ROM installee. Transition
+          # vers les release-keys, phase 1 : les ROM test-keys (otacerts = testkey) et les ROM release-keys (otacerts =
+          # releasekey + testkey, use_release_keys.sh) l'acceptent toutes. Phase 2, sur decision : signer avec
+          # vendor/lineage-priv/keys/releasekey. TWRP l'installe comme avant. Le nom n'impose plus d'image de boot :
+          # le zip garde celle qui est installee (update-binary).
           K=/mnt/lineage/build/make/target/product/security
           /mnt/lineage/prebuilts/jdk/jdk9/linux-x86/bin/java -Xmx2g -Djava.library.path=$OUT_DIR/host/linux-x86/lib64 \
             -jar $OUT_DIR/host/linux-x86/framework/signapk.jar -w $K/testkey.x509.pem $K/testkey.pk8 \
             /home/runner/unsigned.zip /home/runner/flash/LibreHU-LineageOS-17.1-ac8257_demo-$D-${GITHUB_SHA::7}.zip
           rm -f /home/runner/unsigned.zip
           (cd /home/runner/flash && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          # Keys of the build for the release notes (tools/ci/publish_release.sh), not in SHA256SUMS: not published
+          cp /home/runner/rom_keys /home/runner/flash/keys.txt
 
       # Images of every successful build, kept 14 days, uploaded before the release step: a failed release (HTTP 403
       # of run 44473470443) no longer loses them.
@@ -289,7 +335,7 @@ jobs:
             [ -z "${P// }" ] && break
             echo "stopping build processes: $P"; sudo kill -9 $P 2>/dev/null; sleep 3
           done
-          rm -rf "$OUT_DIR"; df -h /
+          rm -rf "$OUT_DIR" /mnt/lineage/vendor/lineage-priv; df -h /
 
       - name: Save ccache
         if: always()

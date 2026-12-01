@@ -10,8 +10,10 @@ Uniquement pour le **Jancar UJC201** (Autochips AC8257, produit `ac8257_demo`, e
 autoradios AC8257 ont un autre noyau, un autre device tree ou un autre ecran : ne l'installez pas dessus.
 
 > **Builds userdebug** : adb repond sans autorisation et `adb root` est permis (toute personne branchee sur le port
-> USB obtient un shell root) ; SELinux est permissif pendant la mise au point. Les zips sont signes avec la cle de
-> test d'AOSP, comme la ROM.
+> USB obtient un shell root) ; SELinux est permissif pendant la mise au point. Depuis le 01/12/2026, les applis systeme
+> de la ROM sont signees avec les cles privees de LibreHU (release-keys) et non plus les cles de test publiques d'AOSP ;
+> le zip reste signe avec la cle de test d'AOSP pendant la transition (l'appli Mises a jour d'une ROM plus ancienne
+> l'accepte encore). Mise a jour par-dessus une ROM test-keys sans effacer data : Android garde les donnees.
 
 ## 1. Telecharger
 

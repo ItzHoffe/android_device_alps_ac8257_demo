@@ -39,14 +39,22 @@ case "$TAG" in lineage-"$VERSION"-*) ;; *) echo "::error::tag $TAG"; exit 1;; es
 FILES=("$Z" boot-librehu-bootmenu.img boot-librehu.img system.img.zst build.prop SHA256SUMS)
 sha256sum -c --quiet SHA256SUMS || { echo "::error::images artifact damaged (SHA256SUMS)"; exit 1; }
 
+# Keys of the build (keys.txt of the images artifact, written by the build workflow; absent before 01/12/2026: test)
+KEYS=$(cat keys.txt 2>/dev/null || echo test)
+if [ "$KEYS" = release ]; then
+	SIGNED="Applis systeme signees avec les release-keys de LibreHU (et non plus les test-keys publiques d'AOSP). Zip signe avec la testkey AOSP (transition : accepte par les ROM test-keys comme par les nouvelles). Mise a jour par-dessus une ROM test-keys sans effacer data : Android garde les donnees des applis systeme re-signees"
+else
+	SIGNED="Zip signe (test-keys)"
+fi
+
 case "$VERSION" in
 16.0)
 	TITLE="LineageOS 16.0, $(date -u -d "@$DT" +%d/%m/%Y) (${SHA::7})"
-	NOTES="LineageOS 16.0 pour l'UJC201, arbre ${SHA::7}. Installation et mises a jour : docs/BUILD.md (section 8). Zip signe (test-keys) : TWRP ou l'appli Mises a jour de LineageOS. Le vendor reste celui de l'unite."
+	NOTES="LineageOS 16.0 pour l'UJC201, arbre ${SHA::7}. Installation et mises a jour : docs/BUILD.md (section 8). $SIGNED : TWRP ou l'appli Mises a jour de LineageOS. Le vendor reste celui de l'unite."
 	OTA_TITLE="LineageOS 16.0 : flux de mises a jour";;
 17.1)
 	TITLE="LineageOS 17.1 EXPERIMENTALE, $(date -u -d "@$DT" +%d/%m/%Y) (${SHA::7})"
-	NOTES="LineageOS 17.1 (Android 10) EXPERIMENTALE pour l'UJC201, arbre ${SHA::7} (branche lineage-17.1). Sauvegarde TWRP (system, boot, data) avant, et effacer data (pas de mise a jour par-dessus une 16.0). Installation : docs/BUILD.md. Zip signe (test-keys) : TWRP. Le vendor reste celui de l'unite."
+	NOTES="LineageOS 17.1 (Android 10) EXPERIMENTALE pour l'UJC201, arbre ${SHA::7} (branche lineage-17.1). Sauvegarde TWRP (system, boot, data) avant, et effacer data (pas de mise a jour par-dessus une 16.0). Installation : docs/BUILD.md. $SIGNED : TWRP. Le vendor reste celui de l'unite."
 	OTA_TITLE="LineageOS 17.1 (experimentale) : flux de mises a jour";;
 *) echo "::error::version $VERSION"; exit 1;;
 esac
