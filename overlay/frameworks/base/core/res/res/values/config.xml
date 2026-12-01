@@ -44,4 +44,10 @@
     <!-- Reglage du meme RRO, vrai pour ce materiel : le compositeur materiel MediaTek applique la matrice de couleur
          (Night Light, LiveDisplay) sans passer par le GPU. -->
     <bool name="config_setColorTransformAccelerated">true</bool>
+
+    <!-- LibreHU: network transition wake lock of ConnectivityService (ensureNetworkTransitionWakelock) held 1 s instead
+         of 60 s when the default network is lost with no replacement. The standby turns the radios off (airplane mode)
+         and a USB tethering phone drops at the suspend: 60 s was longer than the MCU's 40 s, so the SoC never
+         suspended and the service shut the unit down (30/11/2026, LibreHU/LibreHU-service#4). -->
+    <integer name="config_networkTransitionTimeout">1000</integer>
 </resources>
