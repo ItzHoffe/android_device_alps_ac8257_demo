@@ -216,6 +216,11 @@ ROM, the service starts it).
 
 ## Known risks
 
+**Standby failing when the default network goes away (fixed on 01/12/2026, LibreHU-service#4).** When the default
+network (Wi-Fi, the phone's USB tethering, 4G) goes away with no replacement, `ConnectivityService` holds a wake lock
+(`ensureNetworkTransitionWakelock`) for `config_networkTransitionTimeout`, 60 s in AOSP: the standby turns the radios
+off, the SoC no longer slept before the MCU's 40 s and LibreHU-service shut the unit down. The ROM sets 1 s (framework overlay, `overlay/frameworks/base/core/res/res/values/config.xml`).
+
 - **Endless boot animation (16.0 of 24/11 and 26/11/2026)**: found and fixed on the unit by **Reo Au In**, thanks to
   him. `default-permissions-librehu.xml` granted `ACCESS_BACKGROUND_LOCATION` (an Android 10 permission) to Android
   Auto and CarPlay; Android 9 then throws "Unknown permission" at boot and `system_server` restarts forever. Lines
