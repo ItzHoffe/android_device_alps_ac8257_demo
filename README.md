@@ -227,6 +227,12 @@ reglage active (sur la ROM stock, c'est le service qui le demarre).
 
 ## Risques connus
 
+**Veille ratee quand le reseau par defaut disparait (corrige le 01/12/2026, LibreHU-service#4).** Quand le reseau par
+defaut (Wi-Fi, partage de connexion USB du telephone, 4G) disparait sans remplacant, `ConnectivityService` tient un
+verrou de reveil (`ensureNetworkTransitionWakelock`) pendant `config_networkTransitionTimeout`, 60 s dans AOSP : la
+veille coupe les radios, le SoC ne dormait plus avant les 40 s de la MCU et LibreHU-service eteignait l'unite. La
+ROM met 1 s (overlay du framework, `overlay/frameworks/base/core/res/res/values/config.xml`).
+
 Essais des builds de la CI du 12/11/2026 (zip TWRP, vbmeta avec les deux options) : menu de demarrage, puis l'unite
 redemarre en fastboot, deux fois. L'init de LineageOS rencontrait deux erreurs fatales, trouvees hors de l'unite dans
 les sources ; son `LOG(FATAL)` redemarre en bootloader (`system/core/init/log.cpp`).
