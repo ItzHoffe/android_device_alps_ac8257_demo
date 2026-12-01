@@ -31,7 +31,8 @@ AOSP=build/make/target/product/security
 umask 077
 rm -rf "$D"
 mkdir -p "$D"
-base64 -d <<<"$LIBREHU_ROM_KEYS_B64" | tar -xzf - -C "$D" --no-same-owner
+# A secret pasted with a new line or a CRLF (PowerShell pipe) still works: blanks and line breaks removed first.
+tr -d ' \r\n' <<<"$LIBREHU_ROM_KEYS_B64" | base64 -d | tar -xzf - -C "$D" --no-same-owner
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f'; }
 # Every name the LineageOS signing wiki lists (development/tools/make_key) and testkey (= releasekey): a module that
 # names one of them signs with it; a missing one would stop the build.
