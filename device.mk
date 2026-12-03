@@ -98,6 +98,13 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.librehu.backlight_inverted=true \
     ro.librehu.backlight_min=179
 
+# Plateforme declaree au service LibreHU (docs/platforms.md du service) : il prend directement le profil Jancar UJC201
+# (MCU jancar-jac-v1, teste) sans passer par la detection automatique. Lu avant les overlays RRO et
+# /vendor/etc/librehu/platform.json ; un choix fait a la main dans le service reste prioritaire.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.librehu.platform=jancar-ujc201 \
+    ro.librehu.mcu=jancar-jac-v1
+
 # Appels Bluetooth (kit mains libres, cote voiture) par la voie Autochips du HAL audio, comme le stock : l'appli
 # Bluetooth corrigee (tools/patch_lineage_sources.sh) met l'appel en MODE_IN_COMMUNICATION (connexion VoIP pour
 # Telecom) et envoie les cles atc_hfp_* au lieu de hfp_* ; LibreHU-service ne les envoie alors plus lui-meme.
