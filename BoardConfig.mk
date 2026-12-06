@@ -102,8 +102,8 @@ BOARD_HAS_NO_SELECT_BUTTON := true
 # TWRP Configuration
 # Dalle MIPI 720x1280 (fb0 portrait) montee en paysage : rotation 90 (persist.twrp.rotation, voir init.recovery.ac8257.rc)
 TW_THEME := landscape_hdpi
-TARGET_SCREEN_WIDTH := 1280
-TARGET_SCREEN_HEIGHT := 720
+TARGET_SCREEN_WIDTH := 1024
+TARGET_SCREEN_HEIGHT := 600
 TW_EXTRA_LANGUAGES := true
 TW_DEFAULT_LANGUAGE := en
 # JAMAIS de FBIOBLANK : apres une extinction, le kthread Jancar "set lcd power off" coupe la dalle
