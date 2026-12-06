@@ -6,7 +6,7 @@ on init
     setprop sys.usb.controller "musb-hdrc"
     setprop sys.usb.ffs.aio_compat 1
     # Dalle MIPI 720x1280 (portrait) montee en paysage : Android utilise persist.sf.hwrotation=90
-    setprop persist.twrp.rotation 90
+    setprop persist.twrp.rotation 0
 
 on post-fs
     # Liens attendus par les outils MTK pour la zone BOOT1 (preloader)
