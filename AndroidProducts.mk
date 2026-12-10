@@ -6,9 +6,9 @@
 #
 
 PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_ac8257_demo.mk
+    $(LOCAL_DIR)/lineage_yt5760b.mk
 
 # userdebug seulement : en user, SELinux est toujours enforcing, adb demande l'autorisation et les domaines
 # permissifs de sepolicy/private sont refuses au build (system/sepolicy/Android.mk).
 COMMON_LUNCH_CHOICES := \
-    lineage_ac8257_demo-userdebug
+    lineage_yt5760b-userdebug
