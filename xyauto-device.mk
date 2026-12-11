@@ -7,6 +7,9 @@
 
 PRODUCT_SHIPPING_API_LEVEL := 28
 
+# Android 10 loads product/build.prop after the stock vendor's zygote32 default.
+PRODUCT_PRODUCT_PROPERTIES += ro.zygote=zygote64_32
+
 # Vendor stock d'Android 9 sous un system Android 10 : ses bibliotheques sont liees aux bibliotheques VNDK de la
 # version 28, que le system garde a cote des siennes (/system/lib*/vndk-28, vndk-sp-28 ; prebuilts/vndk/v28, choisies
 # par le linker d'apres ro.vndk.version=28 du vendor). Sans elles, les HAL du vendor ne se chargent pas.

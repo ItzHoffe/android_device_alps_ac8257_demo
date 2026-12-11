@@ -1,0 +1,17 @@
+diff --git a/tests/Android.bp b/tests/Android.bp
+index 6b2438d..a6dc27a 100644
+--- a/tests/Android.bp
++++ b/tests/Android.bp
+@@ -123,10 +123,10 @@ apex {
+     file_contexts: "apex.test",
+     manifest: "testdata/apex_manifest.json",
+     androidManifest: "testdata/AndroidManifest.xml",
+-    binaries: ["surfaceflinger", "vold"],
++    binaries: ["vold"],
+     multilib: {
+         prefer32: {
+-            binaries: ["dex2oat"],
++            binaries: ["dex2oat", "surfaceflinger"],
+         },
+     },
+     native_shared_libs: ["libc", "libcutils"],

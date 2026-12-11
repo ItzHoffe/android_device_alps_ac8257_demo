@@ -1,0 +1,9 @@
+diff --git a/services/surfaceflinger/Android.bp b/services/surfaceflinger/Android.bp
+--- a/services/surfaceflinger/Android.bp
++++ b/services/surfaceflinger/Android.bp
+@@ -230,3 +230,5 @@ cc_binary {
+     name: "surfaceflinger",
++    // The YT5760B's stock EGL and passthrough mapper are ARM32.
++    compile_multilib: "32",
+     defaults: ["libsurfaceflinger_binary"],
+     init_rc: ["surfaceflinger.rc"],
