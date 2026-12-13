@@ -14,6 +14,8 @@ LineageOS's own zip (16.0 and 17.1) (`mka bacon`, ota_from_target_files.py) cann
   zip at the end; inert under the ROM's kernel, active under a -vulkan kernel (left out when prebuilt/gpu is missing);
 - ecnr/: LibreHU's WebRTC ECNR library (prebuilt/ecnr, tools/fetch_ecnr.sh), put in place of the maker's ECNR library
   next to libecnrhelper.so in /vendor/lib[64] (left out when prebuilt/ecnr is missing);
+- recovery/twrp.img (--twrp DIR, tools/ci/fetch_twrp.py): the latest TWRP of the twrp branch, written to recovery by
+  update-binary only over an older LibreHU TWRP of the 1280x720 panel (getprop ro.librehu.twrp, persist.twrp.rotation);
 - vendor-cleanup/: README.md (why the maker's apps, MediaTek's framework overlay and the uVoice ECNR are removed) and
   restore.sh, copied with the backup that update-binary makes before removing them (tools/flashable/vendor-cleanup).
 - librehu/odm-sepolicy.sh: the GED ioctls (/proc/ged) allowed again under Android 10+, as an ODM SELinux policy that
@@ -97,6 +99,9 @@ def main():
     ap.add_argument("--build", default="")
     ap.add_argument("--lineage-version", default="")
     ap.add_argument("--chunk-mib", type=int, default=1024)
+    # latest TWRP of the unit (tools/ci/fetch_twrp.py: twrp.img, twrp.version, twrp.build), recovery/ in the zip, written
+    # by update-binary only over an older LibreHU TWRP of the 1280x720 panel (decision of the owner, 13/12/2026)
+    ap.add_argument("--twrp", default="")
     # WPA3 supplicant (HAL 1.2) of the CI, after its VNDK 28 check: wifi/ in the zip, installed in /vendor by update-binary
     # (tools/flashable/wifi-wpa3.sh) unless LibreHU/no-wpa3 is in the internal storage
     ap.add_argument("--wifi", default="")
@@ -195,6 +200,17 @@ def main():
             sys.exit("prebuilt/gpu missing: the ROM's kernel (PowerVR DDK 1.11) needs the Vulkan package "
                      "(tools/fetch_vulkan.sh)")
 
+        twrp = ""
+        if a.twrp:
+            img = os.path.join(a.twrp, "twrp.img")
+            if os.path.isfile(img):
+                z.write(img, "recovery/twrp.img")
+                boot_sums.append(f"{sha256(img)}  recovery/twrp.img")
+                twrp = open(os.path.join(a.twrp, "twrp.version")).read().strip()
+                add_bytes("info/twrp_version", twrp + "\n")
+                add_bytes("info/twrp_build", open(os.path.join(a.twrp, "twrp.build")).read().strip() + "\n")
+            else:
+                print(f"{img} missing: zip without TWRP")
         add_bytes("info/build", (a.build or "unknown") + "\n")
         if a.lineage_version:
             add_bytes("info/lineage_version", a.lineage_version + "\n")
@@ -203,7 +219,8 @@ def main():
         add_bytes("info/system.chunks", " ".join(names) + "\n")
         add_bytes("info/system.sha256", whole.hexdigest() + "\n")
         add_bytes("info/SHA256SUMS", "\n".join(boot_sums) + "\n")
-    print(f"{a.out}: system {size} bytes in {len(names)} pieces, sha256 {whole.hexdigest()}, {os.path.getsize(a.out)} bytes")
+    print(f"{a.out}: system {size} bytes in {len(names)} pieces, sha256 {whole.hexdigest()}, TWRP {twrp or 'none'}, "
+          f"{os.path.getsize(a.out)} bytes")
 
 
 if __name__ == "__main__":
