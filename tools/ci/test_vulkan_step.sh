@@ -57,7 +57,10 @@ ok() { echo "OK   $1"; }
 ko() { echo "FAIL $1"; cat $T/out; exit 1; }
 untouched() { (cd $V && find . | sort) | cmp -s - $T/vendor.before || ko "$1: the vendor changed"; }
 
-cp $T/rom/info/SHA256SUMS $T/sums; sed -i 's/^./0/' $T/rom/info/SHA256SUMS; (cd $T/rom && zip -q -X $T/rom.zip info/SHA256SUMS)
+# premier caractere de l'empreinte toujours change (0 -> 1, sinon -> 0) : 's/^./0/' seul ne changeait rien quand
+# l'empreinte commencait deja par 0 (1 fois sur 16 : run 49142807769 du 13/12/2026, "damaged package: accepted")
+cp $T/rom/info/SHA256SUMS $T/sums; sed -i 's/^0/1/;t;s/^./0/' $T/rom/info/SHA256SUMS; (cd $T/rom && zip -q -X $T/rom.zip info/SHA256SUMS)
+cmp -s $T/sums $T/rom/info/SHA256SUMS && { echo "FAIL damaged package: SHA256SUMS unchanged"; exit 1; }
 sh $T/run.sh > $T/out 2>&1 && ko "damaged package: accepted"
 grep -q 'package damaged (checksum)' $T/out || ko "damaged package: message"
 untouched "damaged package"; ok "damaged package: refused, nothing written"
