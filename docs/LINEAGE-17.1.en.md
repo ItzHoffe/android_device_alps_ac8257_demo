@@ -90,6 +90,8 @@ Apart from the `lineage-16.0` one: concurrency group `lineage-17.1-build`, ccach
 one kept: the repository's 10 GB of cache are shared), releases `lineage-17.1-<date>-<tree>` (prereleases), zip
 `LibreHU-LineageOS-17.1-ac8257_demo-<date>-<tree>.zip`, feed `lineage-17.1-ota`.
 
+Signing (release-keys, transition, checking a zip): [BUILD.en.md, section 0 bis](BUILD.en.md#0-bis-signing-of-the-ci-builds-release-keys).
+
 ## Install (once a build exists)
 
 1. Full TWRP backup (system, boot, data): that is the way back.
@@ -187,7 +189,9 @@ package replaces no vendor file and only acts under a `-vulkan` kernel (`ro.boot
 release afterwards is enough for Vulkan. File `LibreHU/no-vulkan-package` in the internal storage: package not
 installed. Removal: `librehu_gpu_ddk111_remove_twrp.zip` (under a standard kernel). CI test of the step:
 `tools/ci/test_vulkan_step.sh` (real package, fake vendor: install, reinstall, package refusal, damaged package,
-opt-out file).
+opt-out file). The damaged package always changes the first character of a `SHA256SUMS` sum
+(`s/^0/1/;t;s/^./0/`): before 13/12/2026, `s/^./0/` changed nothing when the sum began with 0 (1 time in 16) and
+the test failed for nothing (run 49142807769).
 
 ## To check on the unit
 

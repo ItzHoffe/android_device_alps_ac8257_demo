@@ -94,6 +94,8 @@ la main. Séparée de celle de `lineage-16.0` : groupe de concurrence `lineage-1
 `lineage-17.1-<date>-<arbre>` (préversions), zip `LibreHU-LineageOS-17.1-ac8257_demo-<date>-<arbre>.zip`, flux
 `lineage-17.1-ota`. Elle ne touche jamais `lineage-16.0-ota`.
 
+Signature (release-keys, transition, vérifier un zip) : [BUILD.md, section 0 bis](BUILD.md#0-bis-signature-des-builds-de-la-ci-release-keys).
+
 ## Installer (quand un build existe)
 
 1. Sauvegarde TWRP complète (system, boot, data) : c'est le retour arrière.
@@ -193,7 +195,9 @@ ne change (pas de montage, pas de `ro.hardware.vulkan`, firmware 1.11 jamais dem
 `librehu_kernel32_twrp_a10.zip` de la release `-vulkan` suffit pour avoir Vulkan. Fichier
 `LibreHU/no-vulkan-package` dans la mémoire interne : paquet non installé. Retrait : `librehu_gpu_ddk111_remove_twrp.zip`
 (sous un noyau standard). Test de l'étape en CI : `tools/ci/test_vulkan_step.sh` (vrai paquet, faux vendor :
-installation, réinstallation, refus du paquet, paquet abîmé, fichier d'exclusion).
+installation, réinstallation, refus du paquet, paquet abîmé, fichier d'exclusion). Le paquet abîmé change toujours le
+premier caractère d'une somme de `SHA256SUMS` (`s/^0/1/;t;s/^./0/`) : avant le 13/12/2026, `s/^./0/` ne changeait
+rien quand la somme commençait par 0 (1 fois sur 16) et le test échouait à tort (run 49142807769).
 
 ## Points à vérifier sur l'unité
 
