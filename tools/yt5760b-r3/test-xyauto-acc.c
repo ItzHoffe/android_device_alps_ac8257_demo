@@ -1,4 +1,4 @@
-#include "xyauto-acc-frame.h"
+#include "standby.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -36,6 +36,32 @@ int main(void)
     assert(frame.used == 0);
     assert(feed(&frame, off, sizeof(off)) == ACC_OFF);
     assert(feed(&frame, on, sizeof(on)) == ACC_ON);
+    struct standby s = {0};
+    uint8_t request[] = {0x5a,0xa5,3,5,16,0xeb};
+    request[5] ^= 1;
+    assert(feed(&frame, request, 6) == ACC_NO_EVENT);
+    request[5] ^= 1;
+    enum acc_event e = feed(&frame, request, 6);
+    assert(e == STANDBY_REQUEST);
+    observe(&s, e, 0);
+    assert(!due(&s, 100));
+    observe(&s, ACC_OFF, 100);
+    assert(!due(&s, 150));
+    observe(&s, e, 200);
+    observe(&s, e, 215);
+    assert(!due(&s, 219) && due(&s, 220));
+    observe(&s, ACC_ON, 220);
+    assert(!due(&s, 221));
+    observe(&s, ACC_OFF, 230);
+    observe(&s, e, 240);
+    assert(due(&s, 260));
+    s.sent = true;
+    s.pending = false;
+    observe(&s, e, 280);
+    assert(!due(&s, 310));
+    assert((uint8_t)(standby_ack[3]+standby_ack[4]+standby_ack[5]) == 0);
+    assert(feed(&frame, standby_ack, 6) == ACC_NO_EVENT);
+    puts("Standby checksum, duplicate suppression and rapid ON cancellation passed");
     puts("XYAuto ACC parser passed split frames, garbage, checksum, unrelated and nested frames");
     return 0;
 }
