@@ -25,6 +25,16 @@ The stock allocator 2.0 and composer 2.1 use hwbinder. Mapper 2.0 is a passthrou
 
 The local startup correction gives userdata its own Android 10 fstab mount step so an unrelated mount failure cannot suppress the startup event. The audio overlay retains the standard volume curves and filters seven XYAuto-only stream names rejected by Android 10. The existing XYAuto API correction module also needed to skip its API 28 override on LineageOS. The unit retained API 29 after a restart.
 
+## App crashes with existing XYAuto userdata
+
+LineageOS reached Home with the existing XYAuto `/data`, but several processes produced “has stopped” or “keeps stopping” dialogs. The Android crash reports identified these failures:
+
+- Google Play services failed the `android.permission.LOCATION_HARDWARE` check when opening Context Hub. Google Search and Google Partner Setup could not resolve the `com.google.android.gsf.gservices` provider.
+- Bluetooth tried to open a version 2 database with code that expected version 1.
+- Android's Downloads provider attempted to update a `mediastore_uri` column missing from the existing database.
+
+Any migration needs to preserve the ability to return to stock XYAuto with the existing data. The test did not clear application data or change app privileges.
+
 ## Open hardware checks
 
 - **Bezel Power wakes only when the touch controller can report it.** A first press blanks the display, and the second press produces no input event. The Goodix driver normally sleeps on framebuffer blank. Setting `mtk_tpd.sleep_on_blank=0` kept the driver active, but the live test still failed. The LVDS blank sequence also cuts `LCM_POWER_EN_PIN`, and the kernel logged a Goodix I²C NACK and timeout at `0x5d`. Check the panel supply and Goodix interrupt together before changing the Android key map. Home, Back, Volume Up, Volume Down, and touchscreen events were recorded with the display awake.
