@@ -11,7 +11,7 @@
 (allow init yt5760b_acc (process (transition siginh rlimitinh noatsecure)))
 (allow yt5760b_acc init (process (sigchld)))
 (allow yt5760b_acc yt5760b_acc_exec (file (getattr open read map execute entrypoint)))
-(allow yt5760b_acc serial_device (chr_file (getattr open read ioctl)))
+(allow yt5760b_acc serial_device (chr_file (getattr open read write ioctl)))
 (allowx yt5760b_acc serial_device (ioctl chr_file (0x5401 0x5402)))
 (allow yt5760b_acc mygpio_device (chr_file (getattr open read ioctl)))
 (allowx yt5760b_acc mygpio_device (ioctl chr_file (0x5582)))
