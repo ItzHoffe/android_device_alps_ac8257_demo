@@ -30,10 +30,10 @@ The local startup correction gives userdata its own Android 10 fstab mount step 
 LineageOS reached Home with the existing XYAuto `/data`, but several processes produced “has stopped” or “keeps stopping” dialogs. The Android crash reports identified these failures:
 
 - Google Play services failed the `android.permission.LOCATION_HARDWARE` check when opening Context Hub. Google Search and Google Partner Setup could not resolve the `com.google.android.gsf.gservices` provider.
-- Bluetooth tried to open a version 2 database with code that expected version 1.
-- Android's Downloads provider attempted to update a `mediastore_uri` column missing from the existing database.
+- Bluetooth's Object Push provider tried to open the stock file-transfer history database, `btopp.db`, as version 1. The stock database reported version 2. A checked copy accepted version 1 with its tables and rows intact. The pairing database was left alone. [LineageOS Object Push provider](https://github.com/LineageOS/android_packages_apps_Bluetooth/blob/lineage-17.1/src/com/android/bluetooth/opp/BluetoothOppProvider.java)
+- The stock Downloads database reported version 112 without the `mediastore_uri` column LineageOS had already expected by version 111. Adding the missing nullable column let Downloads launch and preserved the five existing records. [LineageOS Downloads migrations](https://github.com/LineageOS/android_packages_providers_DownloadProvider/blob/lineage-17.1/src/com/android/providers/downloads/DownloadProvider.java)
 
-Any migration needs to preserve the ability to return to stock XYAuto with the existing data. The test did not clear application data or change app privileges.
+The test backed up both databases before changing them. Play Store also failed on the missing Google Services Framework provider. The affected Google apps were temporarily disabled with their original enabled states recorded for rollback. Google functionality still needs a compatible Android 10 services stack.
 
 ## Open hardware checks
 
