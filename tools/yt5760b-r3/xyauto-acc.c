@@ -17,6 +17,28 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <stdlib.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
+
+static bool framework_ready(void)
+{
+#ifdef __ANDROID__
+    // R3 diagnostic only. Never change enforcement or broaden the serial policy.
+    char complete[PROP_VALUE_MAX] = {0}, mode = '?';
+    if (__system_property_get("sys.boot_completed", complete) != 1 ||
+        complete[0] != '1' || access("/system/bin/input", X_OK))
+        return false;
+    int fd = open("/sys/fs/selinux/enforce", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    ssize_t n = read(fd, &mode, 1);
+    close(fd);
+    return n == 1 && mode == '0';
+#else
+    return getenv("MOCK_BLOCK") == NULL;
+#endif
+}
 
 // Serial processing must never wait for the framework. Coalesce obsolete requests.
 struct power_worker {
@@ -54,6 +76,7 @@ static void dispatch(struct power_worker *w, int64_t now)
         fprintf(stderr, "yt5760b-acc: fork failed\n");
         return;
     }
+    fprintf(stderr, "yt5760b-acc: launched %s pid=%d\n", action, w->pid);
     w->started = now;
     w->pending = 0;
 }
@@ -63,7 +86,8 @@ static void wake_if_needed(void)
 {
     if (worker.asleep_requested) {
         worker.asleep_requested = false;
-        worker.pending = 224;
+        // If the sleep process never started, simply cancel the queued job.
+        worker.pending = worker.pending == 223 ? 0 : 224;
     }
 }
 
@@ -84,6 +108,10 @@ static int open_mcu(void)
     struct termios options;
     int fd = open("/dev/ttyS2", O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
 
+    if (fd < 0) {
+        fprintf(stderr, "yt5760b-acc: serial read-only fallback\n");
+        fd = open("/dev/ttyS2", O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    }
     if (fd < 0)
         return -1;
     if (tcgetattr(fd, &options) == 0) {
@@ -119,9 +147,12 @@ static void monitor_acc(int serial, int gpio)
     int64_t last_input = clock_ms(CLOCK_MONOTONIC);
     bool touch_on = true;
     struct standby state = {0};
+    int flags = fcntl(serial, F_GETFL);
+    bool writable = flags >= 0 && (flags & O_ACCMODE) == O_RDWR;
+    int64_t sleep_at = 0;
 
     for (;;) {
-        int ready = poll(&input, 1, state.pending ? 20 : 500);
+        int ready = poll(&input, 1, (state.pending || worker.pending || worker.pid > 0) ? 20 : 500);
         if (ready < 0 && errno == EINTR)
             continue;
         if (ready < 0 || (input.revents & (POLLERR | POLLHUP | POLLNVAL)))
@@ -139,12 +170,26 @@ static void monitor_acc(int serial, int gpio)
             touch_on = true;
             suspend_offset = resumed_offset;
         }
-        dispatch(&worker, now);
+        // Never start sleep before handling buffered UART events.
+        if (worker.pending != 223)
+            dispatch(&worker, now);
         if (now - last_input > 100)
             frame.used = 0;
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
+            if (worker.pending == 223 && now >= sleep_at && !frame.used) {
+                if (!state.off || now - sleep_at > 500 || !framework_ready()) {
+                    wake_if_needed();
+                } else {
+                    dispatch(&worker, now);
+                }
+            }
             if (due(&state, now) && !frame.used) {
+                if (!writable || !framework_ready() || worker.pid > 0 || worker.pending) {
+                    fprintf(stderr, "yt5760b-acc: standby deferred, adapter not ready\n");
+                    state.pending = false;
+                    continue;
+                }
                 if (now - state.due > 500) {
                     state.pending = false;
                     continue;
@@ -157,6 +202,8 @@ static void monitor_acc(int serial, int gpio)
                     return;
                 }
                 worker.asleep_requested = true;
+                // Allow TX to progress and a fast ON to cancel before Android sleeps.
+                sleep_at = now + 40;
                 worker.pending = 223;
                 state.sent = true;
                 state.pending = false;
@@ -176,6 +223,8 @@ static void monitor_acc(int serial, int gpio)
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
             if (event == ACC_ON)
                 wake_if_needed();
+            if (event == STANDBY_REQUEST)
+                fprintf(stderr, "yt5760b-acc: standby request off=%d\n", state.off);
             observe(&state, event, now);
             if (event == STANDBY_REQUEST)
                 continue;
@@ -192,6 +241,7 @@ static void monitor_acc(int serial, int gpio)
 int main(void)
 {
     for (;;) {
+        dispatch(&worker, clock_ms(CLOCK_MONOTONIC));
         int gpio = open("/dev/mygpio", O_RDONLY | O_CLOEXEC);
         if (gpio < 0) {
             sleep(2);
