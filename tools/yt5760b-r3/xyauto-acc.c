@@ -47,6 +47,19 @@ static int open_mcu(void)
     return -1;
 }
 
+static void led_sample(const char *event)
+{
+    int fd = open("/sys/class/leds/button-backlight/brightness", O_RDONLY | O_CLOEXEC);
+    char value[24];
+    ssize_t n = fd < 0 ? -1 : read(fd, value, sizeof(value)-1);
+    if (fd >= 0)
+        close(fd);
+    if (n > 0)
+        value[n] = 0;
+    fprintf(stderr, "yt5760b-led: boot_ms=%lld %s requested=%s\n",
+            (long long)clock_ms(CLOCK_BOOTTIME), event, n > 0 ? value : "unknown");
+}
+
 static bool set_touch_gate(int fd, int state)
 {
     if (ioctl(fd, XY_ACC_STATE, &state) < 0) {
@@ -64,6 +77,7 @@ static void monitor_acc(int serial, int gpio)
     int64_t suspend_offset = clock_ms(CLOCK_BOOTTIME) - clock_ms(CLOCK_MONOTONIC);
     int64_t last_input = clock_ms(CLOCK_MONOTONIC);
     bool touch_on = true;
+    int64_t sample_at = -1;
 
     for (;;) {
         int ready = poll(&input, 1, 500);
@@ -75,6 +89,8 @@ static void monitor_acc(int serial, int gpio)
         int64_t now = clock_ms(CLOCK_MONOTONIC);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         if (resumed_offset > suspend_offset + 100) {
+            led_sample("resume");
+            sample_at = -1;
             frame.used = 0;
             /* A missed MCU ON frame must not strand the separate ACC gate. */
             if (!touch_on && !set_touch_gate(gpio, 1))
@@ -84,6 +100,10 @@ static void monitor_acc(int serial, int gpio)
         }
         if (now - last_input > 100)
             frame.used = 0;
+        if (sample_at >= 0 && now >= sample_at) {
+            led_sample("off+5s");
+            sample_at = -1;
+        }
         if (!ready)
             continue;
 
@@ -100,6 +120,8 @@ static void monitor_acc(int serial, int gpio)
             if (event != ACC_NO_EVENT && on != touch_on) {
                 if (!set_touch_gate(gpio, on))
                     return;
+                led_sample(on ? "on" : "off");
+                sample_at = on ? -1 : now + 5000;
                 touch_on = on;
             }
         }
