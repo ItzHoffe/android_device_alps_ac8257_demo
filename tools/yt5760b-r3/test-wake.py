@@ -37,7 +37,11 @@ def run(case):
                 os.write(master,on+on)
             assert read(p.stdout.fileno(),1.5)==b'keyevent KEYCODE_WAKEUP\n'
             assert not read(p.stdout.fileno(),.15)
-            assert b'gate open' in read(p.stderr.fileno(),.4)
+            lines=b''
+            end=time.monotonic()+.4
+            while b'gate open' not in lines and time.monotonic()<end:
+                lines+=read(p.stderr.fileno(),.05)
+            assert b'gate open' in lines,(case,lines)
         assert not read(master,.1)
         print(case,'PASS')
     finally:

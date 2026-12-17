@@ -69,6 +69,7 @@ static void dispatch(struct power_worker *w, int64_t now)
     const char *action = w->pending == 223 ? "KEYCODE_SLEEP" : "KEYCODE_WAKEUP";
     w->pid = fork();
     if (!w->pid) {
+        close(STDERR_FILENO);
         execl("/system/bin/input", "input", "keyevent", action, (char *)NULL);
         _exit(127);
     }
@@ -144,6 +145,78 @@ static bool set_touch_gate(int fd, int state)
 static const uint8_t gps_ready[] = {0x5a, 0xa5, 0x02, 0x64, 0x9c};
 static bool startup_done; /* persists across tty reopen in this process */
 
+/* Independent of serial ACK and input. Only contact the running receiver.
+ * A slow system_server must never block the UART. Retry a missing receiver
+ * only during the initial boot window, since it may register after OFF. */
+static struct {
+    pid_t pid;
+    bool off, notified, checking, present;
+    int64_t due, limit, started;
+} app;
+
+static void app_edge(bool off, int64_t now)
+{
+    if (app.off == off)
+        return;
+    app.off = off;
+    app.present = false;
+    app.due = now + (off ? 250 : 0);
+    app.limit = now + (off ? 45000 : 10000);
+    fprintf(stderr, "yt5760b-acc: MCU ACC %s\n", off ? "off" : "on");
+}
+
+static void app_poll(int64_t now)
+{
+    if (app.pid > 0) {
+        int status = 0;
+        pid_t done = waitpid(app.pid, &status, WNOHANG);
+        if (!done) {
+            if (now - app.started > 4000)
+                kill(app.pid, SIGKILL);
+            return;
+        }
+        if (done < 0 && errno == EINTR)
+            return;
+        app.pid = 0;
+        if (app.checking) {
+            app.checking = false;
+            app.present = app.off && done > 0 && WIFEXITED(status) && !WEXITSTATUS(status);
+            if (app.off)
+                app.due = now + (app.present ? 0 : 5000);
+        }
+        fprintf(stderr, "yt5760b-acc: receiver worker status=%d\n", status);
+    }
+    if (app.off == app.notified || now < app.due || now > app.limit)
+        return;
+    app.due = now + 1000;
+    if (!framework_ready() || access("/system/bin/cmd", X_OK))
+        return;
+    app.checking = app.off && !app.present;
+    app.pid = fork();
+    if (!app.pid) {
+        close(STDERR_FILENO);
+        const char *action = app.off ? "xy.android.acc.off" : "xy.android.acc.on";
+        if (app.checking) {
+            /* No user-controlled data in the command. Do not retain dumps. */
+            execl("/system/bin/sh", "sh", "-c",
+                  "dumpsys activity broadcasts | grep -A 2 '^ *xy[.]android[.]acc[.]off:' | grep -q 'org[.]librehu[.]headunit/'",
+                  (char *)NULL);
+        } else {
+            execl("/system/bin/cmd", "cmd", "activity", "broadcast", "--user", "0",
+                  "--receiver-registered-only", "--receiver-foreground",
+                  "-p", "org.librehu.headunit", "-a", action, (char *)NULL);
+        }
+        _exit(127);
+    }
+    if (app.pid > 0) {
+        app.started = now;
+        if (app.checking)
+            return;
+        app.notified = app.off;
+        fprintf(stderr, "yt5760b-acc: notify headunit %s\n", app.off ? "off" : "on");
+    }
+}
+
 static void monitor_acc(int serial, int gpio)
 {
     struct pollfd input = { .fd = serial, .events = POLLIN };
@@ -161,6 +234,8 @@ static void monitor_acc(int serial, int gpio)
         // Count from the request, not the most recent unrelated MCU byte.
         // Expired timers still poll with timeout zero, so a queued ON wins.
         int timeout = worker.pid > 0 || worker.pending ? 20 : 500;
+        if (app.pid > 0 && timeout > 100)
+            timeout = 100;
         if (state.pending || worker.pending == 223) {
             int64_t deadline = state.pending ? state.due : sleep_at;
             if (frame.used)
@@ -185,6 +260,10 @@ static void monitor_acc(int serial, int gpio)
                 break;
             touch_on = true;
             suspend_offset = resumed_offset;
+            /* Suppress delayed OFF after resume. Only real ON notifies the app. */
+            if (app.off)
+                app.limit = 0;
+            fprintf(stderr, "yt5760b-acc: kernel resumed, waiting for MCU ON\n");
         }
         // Never start sleep before handling buffered UART events.
         if (worker.pending != 223)
@@ -193,6 +272,8 @@ static void monitor_acc(int serial, int gpio)
             frame.used = 0;
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
+            if (!state.pending && worker.pending != 223)
+                app_poll(now);
             if (!startup_done && writable && now >= startup_at &&
                 !frame.used && !state.off && !state.pending && !worker.pending &&
                 !worker.pid && framework_ready()) {
@@ -256,6 +337,8 @@ static void monitor_acc(int serial, int gpio)
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
+            if (writable && (event == ACC_ON || event == ACC_OFF))
+                app_edge(event == ACC_OFF, now);
             if (event == ACC_ON)
                 wake_if_needed();
             if (event == STANDBY_REQUEST)
@@ -270,13 +353,24 @@ static void monitor_acc(int serial, int gpio)
                 touch_on = on;
             }
         }
+        if (!frame.used && !state.pending && worker.pending != 223)
+            app_poll(now);
     }
 }
 
 int main(void)
 {
+#if defined(__ANDROID__) && !defined(ACC_HOST_TEST)
+    int logfd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+    if (logfd >= 0 && logfd != STDERR_FILENO) {
+        dup2(logfd, STDERR_FILENO);
+        close(logfd);
+    }
+#endif
     for (;;) {
         dispatch(&worker, clock_ms(CLOCK_MONOTONIC));
+        if (app.pid > 0 && !app.off)
+            app_poll(clock_ms(CLOCK_MONOTONIC));
         int gpio = open("/dev/mygpio", O_RDONLY | O_CLOEXEC);
         if (gpio < 0) {
             sleep(2);
@@ -286,8 +380,13 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                /* A lost port invalidates any queued OFF command. */
+                if (app.off)
+                    app.limit = 0;
                 wake_if_needed();
                 dispatch(&worker, clock_ms(CLOCK_MONOTONIC));
+        if (app.pid > 0 && !app.off)
+            app_poll(clock_ms(CLOCK_MONOTONIC));
                 close(serial);
                 set_touch_gate(gpio, 1);
             } else {
