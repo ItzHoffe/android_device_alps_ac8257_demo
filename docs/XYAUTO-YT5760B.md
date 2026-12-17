@@ -17,6 +17,13 @@ m -j8 systemimage
 
 The expected output is `out/target/product/yt5760b/system.img`. The stock system partition limit is 3 GiB. This target covers system-image bring-up only. The inherited Jancar installation and repartitioning instructions apply to a different unit.
 
+## Open connectivity issues
+
+On the YT5760B running the ARM64 LineageOS 17.1 R4 test build, the owner reports that Wi-Fi and Bluetooth do not work. The causes are still unknown.
+
+- **Wi-Fi** — Check network discovery, connection and data transfer after startup and after ACC wake.
+- **Bluetooth** — Check discovery, pairing, audio and reconnection after ACC wake. The earlier Object Push database investigation did not establish whether the radio works.
+
 ## Compatibility findings
 
 The product selects a 64-bit primary zygote with 32-bit app support and requests VNDK 28 for the Android 9 vendor. The stock device manifest targets FCM level 3. V7 enables ARM compatibility and exposes binder, hwbinder, and vndbinder.
