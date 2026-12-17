@@ -1,4 +1,4 @@
-# ARM64 ACC standby R1
+# ARM64 ACC standby R2
 
 This diagnostic replaces /system/bin/yt5760b_acc in the exact LineageOS R3 system.
 It retains the existing init service and policy, V7 Power kernel, Goodix gate and EINT 144 guard.
@@ -21,6 +21,16 @@ event or a detected system resume requests KEYCODE_WAKEUP for that sleep.
 No writes to /sys/power/state, no forced wakelock release and no PMIC programming.
 This cannot create an electrical wake interrupt. The board may still require
 bezel Power if the MCU does not signal the PMIC.
+
+## Busy UART
+
+R1 depended on a quiet poll interval. Under unrelated 4 ms MCU traffic it missed
+the standby deadline. R2 counts from the request and from the actual ACK write.
+A due task still checks for a queued ON before transmitting or dispatching sleep.
+Run python3 test-busy.py alongside test-serial.py and test-wake.py. The readiness
+test exercises the Android code path with a mock boot property and enforcement file.
+It checks both blocked cases and expects a single ACK followed by sleep and wake
+when ready. This is a host test, not proof of traffic on the physical UART.
 
 ## Offline evidence
 

@@ -152,7 +152,17 @@ static void monitor_acc(int serial, int gpio)
     int64_t sleep_at = 0;
 
     for (;;) {
-        int ready = poll(&input, 1, (state.pending || worker.pending || worker.pid > 0) ? 20 : 500);
+        // Count from the request, not the most recent unrelated MCU byte.
+        // Expired timers still poll with timeout zero, so a queued ON wins.
+        int timeout = worker.pid > 0 || worker.pending ? 20 : 500;
+        if (state.pending || worker.pending == 223) {
+            int64_t deadline = state.pending ? state.due : sleep_at;
+            if (frame.used)
+                deadline = last_input + 101;
+            int64_t left = deadline - clock_ms(CLOCK_MONOTONIC);
+            timeout = left <= 0 ? 0 : (left > 100 ? 100 : (int)left);
+        }
+        int ready = poll(&input, 1, timeout);
         if (ready < 0 && errno == EINTR)
             continue;
         if (ready < 0 || (input.revents & (POLLERR | POLLHUP | POLLNVAL)))
@@ -182,6 +192,8 @@ static void monitor_acc(int serial, int gpio)
                     wake_if_needed();
                 } else {
                     dispatch(&worker, now);
+                    if (worker.pending == 223)
+                        wake_if_needed(); // fork failed, never spin or send a stale sleep
                 }
             }
             if (due(&state, now) && !frame.used) {
@@ -195,8 +207,14 @@ static void monitor_acc(int serial, int gpio)
                     continue;
                 }
                 ssize_t n = write(serial, standby_ack, sizeof(standby_ack));
-                if (n < 0 && (errno == EAGAIN || errno == EINTR))
+                if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
+                    // Retry for at most 500 ms without spinning on a full TX queue.
+                    if (now - state.due < 495)
+                        poll(NULL, 0, 5);
+                    else
+                        state.pending = false;
                     continue;
+                }
                 if (n != (ssize_t)sizeof(standby_ack)) {
                     fprintf(stderr, "yt5760b-acc: incomplete standby TX %zd\n", n);
                     return;
