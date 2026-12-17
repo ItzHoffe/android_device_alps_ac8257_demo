@@ -37,7 +37,7 @@ when ready. This is a host test, not proof of traffic on the physical UART.
 - Host GCC parser and pseudo-terminal tests passed, including bad checksum, duplicate
   requests, fast cancellation, blocked framework, short TX and simulated resume.
 - All 30 versioned ARM64 imports resolve in the saved Android 10 runtime libc.
-  The actual ARM64 program has not executed on the head unit or in an emulator.
+  The installed ARM64 executable started and held the UART read/write.
 - Verified input script, input.jar, app_process64, linker64 and root init service.
 - Both archives passed integrity and shell syntax checks. Replaying all four
   changed MiB ranges on a scratch file reproduced the expected test and original
@@ -52,3 +52,27 @@ ext4 metadata drift can invalidate a reverse delta. Keep a full backup available
 Check sole UART ownership. Confirm actual MCU traffic, Android input authorization,
 wake blockers, suspend counters, PMIC interrupt, unchanged boot ID, display and
 touch. A host simulation cannot establish any of these hardware results.
+
+## First R2 ignition test
+
+Stock TWRP installed the system-only delta with userdata unmounted. The system
+readback, boot and vbmeta checks passed. The vendor partition digest had changed
+since R3 staging. A fresh readback passed ext4 checks and the twelve saved vendor
+file checks plus init.project.rc. Both ZIPs were pinned to that readback with
+unchanged payloads. Normal Android and recovery activity was allowed.
+
+The display darkened on key-off but all five bezel lights stayed on. The launcher
+returned on key-on with the same boot ID. Android remained Awake with the display
+suspend blocker held. Kernel suspend success and failure counters both stayed at
+zero and the last suspend duration was zero. This did not exercise deep resume.
+
+The adapter was the sole observed owner of ttyS2. Its UART reported zero RX and TX
+bytes throughout the observation. No standby reply was observed. The PMIC IRQ
+also fired periodically during normal operation, so a count change alone cannot
+establish an ignition wake. NETWORK_STATS_POLL held an outstanding alarm wake
+lock, a separate possible blocker. The LED brightness request read zero even with
+the buttons visibly lit.
+
+Next compare stock UART setup, actual RX delivery and MCU initialization before
+changing the handshake or interrupt masks. Check the alarm separately. Do not
+force suspend to count this as an ignition success.
