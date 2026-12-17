@@ -139,12 +139,18 @@ static bool set_touch_gate(int fd, int state)
     return true;
 }
 
+/* Stock NewkeypadMonitor.sendGPSReadytoMCU, including payload checksum.
+ * Test only the silent start. Do not query identity or change audio/power. */
+static const uint8_t gps_ready[] = {0x5a, 0xa5, 0x02, 0x64, 0x9c};
+static bool startup_done; /* persists across tty reopen in this process */
+
 static void monitor_acc(int serial, int gpio)
 {
     struct pollfd input = { .fd = serial, .events = POLLIN };
     struct xyauto_frame frame = { 0 };
     int64_t suspend_offset = clock_ms(CLOCK_BOOTTIME) - clock_ms(CLOCK_MONOTONIC);
     int64_t last_input = clock_ms(CLOCK_MONOTONIC);
+    const int64_t startup_at = last_input + 2000;
     bool touch_on = true;
     struct standby state = {0};
     int flags = fcntl(serial, F_GETFL);
@@ -187,6 +193,14 @@ static void monitor_acc(int serial, int gpio)
             frame.used = 0;
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
+            if (!startup_done && writable && now >= startup_at &&
+                !frame.used && !state.off && !state.pending && !worker.pending &&
+                !worker.pid && framework_ready()) {
+                /* No retries on a short write. Never replay a partial frame. */
+                startup_done = true;
+                ssize_t sent = write(serial, gps_ready, sizeof(gps_ready));
+                fprintf(stderr, "yt5760b-acc: GPS ready TX %zd/5\n", sent);
+            }
             if (worker.pending == 223 && now >= sleep_at && !frame.used) {
                 if (!state.off || now - sleep_at > 500 || !framework_ready()) {
                     wake_if_needed();
@@ -236,6 +250,9 @@ static void monitor_acc(int serial, int gpio)
             continue;
         if (size <= 0)
             break;
+        if (!startup_done)
+            fprintf(stderr, "yt5760b-acc: unsolicited MCU RX, skip GPS ready\n");
+        startup_done = true;
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);

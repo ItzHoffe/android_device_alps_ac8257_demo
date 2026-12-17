@@ -1,3 +1,33 @@
+# ACC UART startup R3
+
+Stock Xynewkeyinfo.Application opens /dev/ttyS2 at 115200 with flags 0.
+libSerial_key.so opens read/write and uses raw termios and TCSANOW.
+R2 explicitly uses raw 115200 8N1 with CREAD and CLOCAL and nonblocking polling.
+The running R2 had one observed owner, no bytes in either direction and both
+AC8257 pads 179 and 180 in mode 0 (URXD2 and UTXD2). No byte reached
+the parser in the measured interval. A pinctrl name alone is ambiguous.
+
+In NewkeypadMonitor.doNewkeyBootOverInit, stock also calls setGPIO(65298)
+on its UART path and accpoweron() before queuing sendGPSReadytoMCU()
+and a device serial query. The V7 accpoweron ioctl 0xc004557c controls
+PMIC reset behavior. This test leaves those controls and the identity query
+alone. It isolates the first ready notification. realDataSend encodes
+payload 64 as 5a a5 02 64 9c in hex. No inference about a required reply.
+
+R3 sends that frame at most once per daemon process after two seconds of
+port settling and framework readiness if no RX has occurred and the port
+is writable. Any received byte suppresses startup TX. A short write is
+never replayed. R2 standby validation and the wake guard are unchanged.
+
+Run test-startup.py alongside the R2 tests. The simulated gated peer,
+active port, short write, blocked framework and read-only cases passed.
+ARM64 PIE imports resolved against the target runtime libc. Offline ext4
+and delta checks passed and rollback restored the full R2 digest.
+No hardware acceptance yet. Check ttyS2 TX increments by five on silent
+startup and whether RX begins. If TX advances alone, investigate MCU
+enable and UART delivery before attempting sleep. If RX advances, verify
+real ACC and standby frames, suspend counts, bezel lights and same-boot wake.
+
 # ARM64 ACC standby R2
 
 This diagnostic replaces /system/bin/yt5760b_acc in the exact LineageOS R3 system.
