@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -151,6 +152,7 @@ static bool startup_done; /* persists across tty reopen in this process */
 static struct {
     pid_t pid;
     bool off, notified, checking, present;
+    unsigned attempts;
     int64_t due, limit, started;
 } app;
 
@@ -159,6 +161,7 @@ static void app_edge(bool off, int64_t now)
     if (app.off == off)
         return;
     app.off = off;
+    app.attempts = 0;
     app.present = false;
     app.due = now + (off ? 250 : 0);
     app.limit = now + (off ? 45000 : 10000);
@@ -183,6 +186,13 @@ static void app_poll(int64_t now)
             app.present = app.off && done > 0 && WIFEXITED(status) && !WEXITSTATUS(status);
             if (app.off)
                 app.due = now + (app.present ? 0 : 5000);
+        } else if (done > 0 && WIFEXITED(status) && WEXITSTATUS(status) &&
+                   app.notified == app.off && app.attempts && app.attempts < 3) {
+            /* A fork is not a successful broadcast. Retry explicit command
+             * errors only while this edge is current. Do not replay ambiguous
+             * timeouts or send stale OFF after wake. Keep the existing limit. */
+            app.notified = !app.off;
+            app.due = now + 500;
         }
         fprintf(stderr, "yt5760b-acc: receiver worker status=%d\n", status);
     }
@@ -212,9 +222,190 @@ static void app_poll(int64_t now)
         app.started = now;
         if (app.checking)
             return;
+        app.attempts++;
         app.notified = app.off;
         fprintf(stderr, "yt5760b-acc: notify headunit %s\n", app.off ? "off" : "on");
     }
+}
+
+/* ACC GPS worker. The socket is a lease. Closing it cancels a late
+ * helper or resumes the session it paused, including on adapter exit. */
+static struct {
+    pid_t pid;
+    int fd;
+    bool off, tried, granted;
+    int64_t due, deadline;
+} gps = {.fd = -1};
+
+static void gps_release(void)
+{
+    if (gps.fd >= 0) {
+        /* Before the permit the child cannot have stopped navigation.
+         * After the permit only close the lease so it can restore GPS. */
+        if (!gps.granted && gps.pid > 0)
+            kill(gps.pid, SIGKILL);
+        close(gps.fd);
+    }
+    gps.fd = -1;
+    gps.off = false;
+    gps.granted = false;
+    gps.tried = false;
+}
+
+static void gps_edge(bool off, int64_t now)
+{
+    if (!off)
+        gps_release();
+    else if (!gps.off) {
+        gps.off = true;
+        gps.due = now + 1500;
+    }
+}
+
+static void gps_poll(int64_t now)
+{
+    if (gps.pid > 0) {
+        int status = 0;
+        pid_t done = waitpid(gps.pid, &status, WNOHANG);
+        if (!done) {
+            if (gps.fd >= 0 && !gps.granted) {
+                char c;
+                if (now > gps.deadline) {
+                    kill(gps.pid, SIGKILL);
+                    close(gps.fd);
+                    gps.fd = -1;
+                } else if (recv(gps.fd,&c,1,MSG_DONTWAIT)==1 && c=='R') {
+                    gps.granted = send(gps.fd,"A",1,MSG_NOSIGNAL)==1;
+                }
+            }
+            return;
+        }
+        if (done<0 && errno==EINTR)
+            return;
+        fprintf(stderr,"yt5760b-acc: GPS worker status=%d\n",status);
+        gps.pid = 0;
+        if (gps.fd >= 0)
+            close(gps.fd);
+        gps.fd = -1;
+        gps.granted = false;
+    }
+    if (!gps.off || gps.tried || now < gps.due || !framework_ready())
+        return;
+    gps.tried = true;
+    int pair[2];
+    if (socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,pair))
+        return;
+    gps.pid = fork();
+    if (!gps.pid) {
+        close(pair[0]);
+        if (dup2(pair[1],0)<0 || dup2(pair[1],1)<0)
+            _exit(126);
+        close(pair[1]);
+        if (setenv("CLASSPATH","/system/framework/yt5760b-accgps.jar",1))
+            _exit(126);
+        execl("/system/bin/app_process","app_process","/system/bin","AccGps","acc",(char *)NULL);
+        _exit(127);
+    }
+    close(pair[1]);
+    if (gps.pid < 0) {
+        close(pair[0]);
+        return;
+    }
+    gps.fd = pair[0];
+    gps.deadline = now + 6000;
+}
+
+/* Stock mxypressedEventObserver sends 54 before re-running boot init.
+ * Device state 0d is a separate request, never infer it from state 04.
+ * Only operate on this unit's verified PMIC wake following our standby ACK. */
+#include <linux/input.h>
+struct wake_exchange {
+    int64_t start, due, reply, sample;
+    unsigned stage, samples, bytes;
+    bool answered;
+};
+
+enum { WAIT_REASON = 4 };
+/* The kernel emits one complete line per leaf IRQ, in any position. */
+static int pmic_resume(void)
+{
+    char reason[4097];
+    int fd = open("/sys/kernel/wakeup_reasons/last_resume_reason", O_RDONLY|O_CLOEXEC);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, reason, sizeof(reason)-1);
+    close(fd);
+    if (n <= 0) return -1;
+    reason[n] = 0;
+    for (char *line = reason, *end; (end = strchr(line, '\n')); line = end + 1) {
+        *end = 0;
+        if (!strcmp(line, "164 pmic-eint")) return 1;
+    }
+    return 0;
+}
+
+static int power_down(const char *path)
+{
+    unsigned char keys[KEY_MAX/8+1] = {0};
+    int fd = open(path, O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+    if (fd < 0) return -1;
+    int rc = ioctl(fd, EVIOCGKEY(sizeof(keys)), keys);
+    close(fd);
+    return rc < 0 ? -1 : !!(keys[KEY_POWER/8] & (1u << (KEY_POWER%8)));
+}
+
+/* Reading the kernel reason does not transmit to the MCU. A slow
+ * incoming packet must not consume the 500 ms reason window. */
+static void check_wake_reason(struct wake_exchange *w, int64_t now)
+{
+    if (now < w->due) return;
+    w->due = now + 20;
+    /* Only retry an empty/unreadable record. Never send on a timeout. */
+    int reason = now-w->start > 500 ? 0 : pmic_resume();
+    if (reason < 0) return;
+    if (!reason || !framework_ready()) {
+        fprintf(stderr,"yt5760b-acc: no confirmed PMIC wake, skip MCU TX\n");
+        w->stage = 0;
+        return;
+    }
+    w->stage = 1;
+    w->due = now + 20;
+    fprintf(stderr,"yt5760b-acc: PMIC standby wake armed +%lld ms\n",
+            (long long)(now-w->start));
+}
+
+static void wake_poll(struct wake_exchange *w, int fd, int64_t now)
+{
+    static const uint8_t launcher[] = {0x5a,0xa5,2,0x54,0xac};
+    static const uint8_t answer[] = {0x5a,0xa5,3,5,0x17,0xe4};
+    if (!w->stage) return;
+    if (now-w->start > 10000) {
+        w->stage = 0;
+        return;
+    }
+    if (w->samples < 6 && now >= w->sample) {
+        fprintf(stderr,"yt5760b-acc: wake +%lld ms KEY_POWER event0=%d event1=%d rx=%u\n",
+            (long long)(now-w->start),power_down("/dev/input/event0"),
+            power_down("/dev/input/event1"),w->bytes);
+        w->sample = now + (w->samples++ < 2 ? 400 : 2200);
+    }
+    if (now < w->due && (!w->reply || now < w->reply)) return;
+    const uint8_t *frame;
+    size_t len;
+    if (w->reply && now >= w->reply) {
+        frame = answer; len = sizeof(answer);
+        w->reply = 0;
+        w->answered = true;
+        if (w->due < now + 20) w->due = now + 20;
+    } else if (w->stage == 1) {
+        frame = launcher; len = sizeof(launcher);
+        w->stage = 2; w->due = now + 500;
+    } else if (w->stage == 2) {
+        frame = gps_ready; len = sizeof(gps_ready);
+        w->stage = 3; w->due = now + 20;
+    } else return;
+    ssize_t n = write(fd,frame,len);
+    fprintf(stderr,"yt5760b-acc: wake TX %02x %zd/%zu\n",frame[3],n,len);
+    if (n != (ssize_t)len) w->stage = 0;
 }
 
 static void monitor_acc(int serial, int gpio)
@@ -228,13 +419,15 @@ static void monitor_acc(int serial, int gpio)
     struct standby state = {0};
     int flags = fcntl(serial, F_GETFL);
     bool writable = flags >= 0 && (flags & O_ACCMODE) == O_RDWR;
+    struct wake_exchange wake = {0};
     int64_t sleep_at = 0;
+    bool drain = false;
 
     for (;;) {
         // Count from the request, not the most recent unrelated MCU byte.
         // Expired timers still poll with timeout zero, so a queued ON wins.
         int timeout = worker.pid > 0 || worker.pending ? 20 : 500;
-        if (app.pid > 0 && timeout > 100)
+        if ((app.pid > 0 || (gps.pid > 0 && !gps.granted)) && timeout > 100)
             timeout = 100;
         if (state.pending || worker.pending == 223) {
             int64_t deadline = state.pending ? state.due : sleep_at;
@@ -243,6 +436,11 @@ static void monitor_acc(int serial, int gpio)
             int64_t left = deadline - clock_ms(CLOCK_MONOTONIC);
             timeout = left <= 0 ? 0 : (left > 100 ? 100 : (int)left);
         }
+        if (wake.stage && timeout > 20) timeout = 20;
+        /* After a complete batch, poll once without waiting. Drain any queued
+         * cancellation first, then run due work without needing a silent UART.
+         * A partial packet still gets its normal interbyte timeout. */
+        if (drain) timeout = 0;
         int ready = poll(&input, 1, timeout);
         if (ready < 0 && errno == EINTR)
             continue;
@@ -252,6 +450,10 @@ static void monitor_acc(int serial, int gpio)
         int64_t now = clock_ms(CLOCK_MONOTONIC);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         if (resumed_offset > suspend_offset + 100) {
+            wake = (struct wake_exchange){0};
+            if (state.sent && state.off && writable && framework_ready())
+                wake = (struct wake_exchange){.stage=WAIT_REASON,.start=now};
+            gps_release();
             wake_if_needed();
             state = (struct standby){0};
             frame.used = 0;
@@ -265,6 +467,8 @@ static void monitor_acc(int serial, int gpio)
                 app.limit = 0;
             fprintf(stderr, "yt5760b-acc: kernel resumed, waiting for MCU ON\n");
         }
+        if (wake.stage == WAIT_REASON)
+            check_wake_reason(&wake, now);
         // Never start sleep before handling buffered UART events.
         if (worker.pending != 223)
             dispatch(&worker, now);
@@ -272,8 +476,13 @@ static void monitor_acc(int serial, int gpio)
             frame.used = 0;
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
+            drain = false;
+            if (wake.stage && wake.stage != WAIT_REASON && !frame.used && !state.pending)
+                wake_poll(&wake, serial, now);
             if (!state.pending && worker.pending != 223)
                 app_poll(now);
+            if (!state.pending && worker.pending != 223)
+                gps_poll(now);
             if (!startup_done && writable && now >= startup_at &&
                 !frame.used && !state.off && !state.pending && !worker.pending &&
                 !worker.pid && framework_ready()) {
@@ -331,14 +540,25 @@ static void monitor_acc(int serial, int gpio)
             continue;
         if (size <= 0)
             break;
+        if (wake.stage && wake.bytes < 32)
+            fprintf(stderr,"yt5760b-acc: wake RX count=%zd first=%02x\n",size,bytes[0]);
+        if (wake.stage) wake.bytes += size;
         if (!startup_done)
             fprintf(stderr, "yt5760b-acc: unsolicited MCU RX, skip GPS ready\n");
         startup_done = true;
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
-            if (writable && (event == ACC_ON || event == ACC_OFF))
+            if (event == ACC_OFF) wake.stage = 0;
+            if (event == ACC_QUERY) {
+                if (wake.stage && !wake.answered && !wake.reply && now-wake.start < 9900)
+                    wake.reply = now + 20;
+                continue;
+            }
+            if (writable && (event == ACC_ON || event == ACC_OFF)) {
+                gps_edge(event == ACC_OFF, now);
                 app_edge(event == ACC_OFF, now);
+            }
             if (event == ACC_ON)
                 wake_if_needed();
             if (event == STANDBY_REQUEST)
@@ -353,8 +573,7 @@ static void monitor_acc(int serial, int gpio)
                 touch_on = on;
             }
         }
-        if (!frame.used && !state.pending && worker.pending != 223)
-            app_poll(now);
+        drain = !frame.used;
     }
 }
 
@@ -380,6 +599,7 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                gps_release();
                 /* A lost port invalidates any queued OFF command. */
                 if (app.off)
                     app.limit = 0;

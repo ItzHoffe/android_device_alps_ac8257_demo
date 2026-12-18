@@ -13,9 +13,11 @@ def main():
     if not __debug__:
         raise SystemExit('Validation requires Python assertions')
     root = Path(__file__).resolve().parent
-    recipe, = root.glob('fix-*.py')
+    recipe = root / ('fix-' + sys.argv[1] + '.py')
+    if recipe not in root.glob('fix-*.py'):
+        raise SystemExit('Unknown experiment')
     transform = runpy.run_path(str(recipe))['transform']
-    source, output = map(Path, sys.argv[1:3])
+    source, output = map(Path, sys.argv[2:4])
     assert source.is_file() and source.stat().st_size == 3072*1024*1024
     with source.open('rb') as src, output.open('xb') as dst:
         digest = hashlib.sha256()
@@ -27,7 +29,7 @@ def main():
     name = '/init.usb.configfs.rc' if usb else '/odm/yt5760b-init.ac8257.rc'
     original = debug(output,'cat '+name)
     if recipe.name == 'fix-legacy-services.py':
-        vendor = Path(sys.argv[3])
+        vendor = Path(sys.argv[4])
         assert vendor.is_file()
         project = debug(vendor,'cat /etc/init/hw/init.project.rc')
         updated, filtered = transform(original,project)

@@ -1,4 +1,9 @@
-# YT5760B R3 integration snapshot
+# YT5760B LineageOS 17.1 integration
+
+Use the [R13 staging and test instructions](R13.md) for the current adapter.
+The R3 hashes and isolated experiments below describe the historical inputs.
+
+## R3 integration snapshot
 
 These are the local staging sources, not a standalone ROM distribution.
 Use a private copy under outputs/YT5760B-LineageOS-17.1/ddk111-egl-test.

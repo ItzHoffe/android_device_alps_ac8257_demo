@@ -50,6 +50,8 @@ Factory XYAuto on Linux 4.9 and stock XYAuto userspace on V7 both recorded EINT 
 
 ### R13 deep-sleep test passed on 18 December 2026
 
+[R13 integration sources and offline verification](../tools/yt5760b-r3/R13.md)
+
 On the YT5760B, the R13 test adapter acknowledged the MCU standby request over `/dev/ttyS2` and asked Android to sleep. The kernel recorded **178.7 seconds in deep sleep**, one successful suspend and zero suspend or resume failures. ACC ON triggered a PMIC wake with EINT 144 pending. The adapter received the MCU's ACC ON message and notified HeadunitRevived.
 
 The launcher returned, touch worked and the Power-key wakelock cleared. The boot ID stayed the same through the final check about 150 seconds after wake. This was one complete ignition cycle. Earlier builds restarted after wake, and this test did not isolate the cause of those restarts.

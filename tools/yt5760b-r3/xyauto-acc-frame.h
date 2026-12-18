@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum acc_event { ACC_NO_EVENT, ACC_OFF, ACC_ON, STANDBY_REQUEST };
+enum acc_event { ACC_NO_EVENT, ACC_OFF, ACC_ON, ACC_QUERY, STANDBY_REQUEST };
 
 struct xyauto_frame {
     uint8_t bytes[204];
@@ -41,13 +41,30 @@ static enum acc_event xyauto_feed(struct xyauto_frame *frame, uint8_t byte)
 
     for (i = 3; i < frame->used; ++i)
         sum += frame->bytes[i];
-    frame->used = sum && byte == 0x5a;
-    if (sum || frame->bytes[2] != 3)
+    if (sum) {
+        /* A truncated six-byte control packet may consume the beginning of
+         * the next one. Keep only a partial header, never replay a payload
+         * or dispatch a command from inside a valid enclosing frame. */
+        size_t n = frame->used;
+        frame->used = 0;
+        if (n == 6 && frame->bytes[3] == 0x5a &&
+            frame->bytes[4] == 0xa5 && byte == 3)
+            frame->used = 3;
+        else if (n == 6 && frame->bytes[4] == 0x5a && byte == 0xa5)
+            frame->used = 2;
+        else if (byte == 0x5a)
+            frame->used = 1;
+        return ACC_NO_EVENT;
+    }
+    frame->used = 0;
+    if (frame->bytes[2] != 3)
         return ACC_NO_EVENT;
     if (frame->bytes[3] == 5 && frame->bytes[4] == 0x10)
         return STANDBY_REQUEST;
     if (frame->bytes[3] != 0x12)
         return ACC_NO_EVENT;
+    if (frame->bytes[4] == 13)
+        return ACC_QUERY;
     if (frame->bytes[4] == 3)
         return ACC_OFF;
     if (frame->bytes[4] == 4)

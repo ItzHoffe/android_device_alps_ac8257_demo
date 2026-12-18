@@ -1,0 +1,48 @@
+"""Mock the app receiver, Android command and UART. No hardware."""
+import os, pathlib, tempfile, subprocess, pty, select, time
+root=pathlib.Path(__file__).resolve().parent
+off,on,request,ack=[bytes.fromhex('5aa503'+x) for x in ('1203eb','1204ea','0510eb','0515e6')]
+with tempfile.TemporaryDirectory() as tmp:
+    os.chdir(tmp)
+    master,slave=pty.openpty()
+    src=(root/'xyauto-acc.c').read_text().replace('/dev/ttyS2',os.ttyname(slave))
+    src=src.replace('/dev/mygpio','/dev/null').replace('ioctl(fd, XY_ACC_STATE, &state)','(fd < 0 ? -1 : 0)')
+    src=src.replace('/system/bin/sh','/bin/sh').replace('/system/bin/input','/bin/true').replace('/system/bin/cmd','./cmd')
+    src=src.replace("/system/bin/app_process","./gps")
+    pathlib.Path('adapter.c').write_text(src)
+    subprocess.run(['gcc','-Wall','-Werror','-I'+str(root),'adapter.c','-o','adapter'],check=True)
+    for name,body in [('cmd','echo "$@" >> events'),('dumpsys','touch checked; test ! -f slow || sleep 1; test ! -f present || printf "  xy.android.acc.off:\\n  Filter org.librehu.headunit/10093\\n"')]:
+        pathlib.Path(name).write_text('#!/bin/sh\n'+body+'\n')
+        os.chmod(name,0o755)
+    prefix='activity broadcast --user 0 --receiver-registered-only --receiver-foreground -p org.librehu.headunit -a xy.android.acc.'
+    def events():
+        return pathlib.Path('events').read_text().splitlines() if os.path.exists('events') else []
+    def wait_for(pred,t):
+        end=time.monotonic()+t
+        while not pred() and time.monotonic()<end:
+            time.sleep(.025)
+        assert pred(), events()
+
+    pathlib.Path('gps').write_text('''#!/bin/sh
+test ! -f delay || sleep 1
+printf R
+test "$(dd bs=1 count=1 2>/dev/null)" = A || exit 0
+echo pause >>events
+cat >/dev/null
+echo resume >>events
+''')
+    os.chmod('gps',0o755)
+    p=subprocess.Popen(['./adapter'],env=dict(os.environ,PATH=tmp+':'+os.environ['PATH']),stderr=subprocess.PIPE)
+    try:
+        assert b'gate open' in p.stderr.readline()
+        os.write(master,off)
+        end=time.monotonic()+2.65
+        while time.monotonic()<end:
+            os.write(master,bytes.fromhex('5aa5031201ed'))
+            time.sleep(.003)
+        assert events()==['pause'],events()
+        os.write(master,on)
+        wait_for(lambda:events()==['pause','resume'],1)
+        print('GPS pause during continuous UART and resume PASS')
+    finally:
+        p.terminate();p.wait();os.close(master);os.close(slave)

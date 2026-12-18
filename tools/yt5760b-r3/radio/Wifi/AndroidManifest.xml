@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.xyauto.yt5760b.overlay.wifi" android:versionCode="1">
+ <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29"/>
+ <overlay android:targetPackage="android" android:isStatic="true" android:priority="401"/>
+ <application android:hasCode="false"/>
+</manifest>

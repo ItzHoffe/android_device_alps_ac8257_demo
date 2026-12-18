@@ -1,0 +1,3 @@
+<resources>
+ <bool name="config_wifi_dual_band_support">true</bool>
+</resources>

@@ -1,4 +1,5 @@
-Run python3 stage-experiment.py BASE_R3.img NEW.img with Python 3.11+ and e2fsprogs.
+Run python3 stage-experiment.py NAME BASE_R3.img NEW.img with Python 3.11+ and e2fsprogs.
+Choose cpu-governor, init-cleanup, legacy-services or usb-resume as NAME.
 For legacy services append the raw vendor image as the third argument.
 Use a fresh filename and discard incomplete output on validation failure.
 The legacy file's ext4 allocation timestamps can change the final digest.
