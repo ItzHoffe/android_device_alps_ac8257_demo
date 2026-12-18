@@ -48,6 +48,8 @@ The original bezel Power test could blank the display, but Goodix stopped report
 
 Factory XYAuto on Linux 4.9 and stock XYAuto userspace on V7 both recorded EINT 144 pending on wake from deep sleep. The V7 capture recorded 64.6 seconds in suspend and a PMIC power-key press at wake. The LineageOS V7 kernel already configures EINT 144 for wake and checks for a pending event before entering suspend.
 
-LineageOS stayed awake with the screen dark during the natural ACC-off test. In the first controlled deep-suspend attempt it slept for 10.6 seconds, returned briefly on the same boot, and then restarted. The kernel reported one device-resume failure. The failed device name was lost before capture, pstore was empty, and `expdb` matched an older dump. In a repeat attempt, ACC/ON left the screen dark. Bezel Power woke the unit after about 118 seconds of deep sleep. The kernel recorded EINT 0 for Goodix, the boot ID stayed the same, and the resume failure count remained zero. The earlier reboot cause is still open.
+### R13 deep-sleep test passed on 18 December 2026
 
-The factory service acknowledges the MCU's standby request over `/dev/ttyS2` as part of the shutdown sequence before asking Android to sleep. The LineageOS adapter listens on that UART and only updates the Goodix ACC gate. Verify whether the separate standby request reaches the LineageOS adapter and whether the factory acknowledgment makes the MCU signal the PMIC on ACC/ON. An EINT 144 mask change is unsupported by the current traces.
+On the YT5760B, the R13 test adapter acknowledged the MCU standby request over `/dev/ttyS2` and asked Android to sleep. The kernel recorded **178.7 seconds in deep sleep**, one successful suspend and zero suspend or resume failures. ACC ON triggered a PMIC wake with EINT 144 pending. The adapter received the MCU's ACC ON message and notified HeadunitRevived.
+
+The launcher returned, touch worked and the Power-key wakelock cleared. The boot ID stayed the same through the final check about 150 seconds after wake. This was one complete ignition cycle. Earlier builds restarted after wake, and this test did not isolate the cause of those restarts.
