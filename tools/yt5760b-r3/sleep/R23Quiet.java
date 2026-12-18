@@ -1,0 +1,95 @@
+import java.io.*;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.*;
+
+// Short-lived child of the YT5760B ACC process. The parent cancels the group
+// on MCU ON, kernel resume or UART loss. This worker never takes a wake lock.
+public final class R23Quiet {
+    static final String APP="org.librehu.headunit";
+    static final String LOCK="HeadunitRevived::BootAutoStart";
+    static final String CMD="/system/bin/cmd";
+    static String run(String... argv) throws Exception {
+        Process p=new ProcessBuilder(argv).redirectErrorStream(true).start();
+        try (BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            StringBuilder result=new StringBuilder();
+            String line;
+            while((line=r.readLine())!=null) {
+                if(result.length()+line.length()>1048576) throw new IOException("report size");
+                result.append(line).append('\n');
+            }
+            if(!p.waitFor(1,TimeUnit.SECONDS) || p.exitValue()!=0) throw new IOException(argv[0]);
+            return result.toString();
+        } finally { p.destroy(); }
+    }
+    static void log(String s) {
+        try {
+            Class.forName("android.util.Log").getMethod("i",String.class,String.class)
+                .invoke(null,"YT-R23",s);
+        } catch(Exception ignored) {}
+        System.err.println("R23 "+s);
+    }
+    static boolean asleep(String power) {
+        return Pattern.compile("(?m)^ *mWakefulness=Asleep *$").matcher(power).find()
+            && !power.contains("mWakefulnessChanging=true");
+    }
+    static boolean held(String power, String uid) {
+        return uid.matches("[0-9]+") && Pattern.compile("(?m)^ *PARTIAL_WAKE_LOCK +'"
+            +Pattern.quote(LOCK)+"'[^\\n]*\\(uid="+uid+"[ )]").matcher(power).find();
+    }
+    static String power() throws Exception { return run("/system/bin/dumpsys","power"); }
+    static String findUid(String list) {
+        Matcher m=Pattern.compile("(?m)^package:org\\.librehu\\.headunit +uid:([0-9]+) *$").matcher(list);
+        return m.find()?m.group(1):"";
+    }
+    static void receiver(String snapshot) throws Exception {
+        if(!snapshot.contains(LOCK)) {log("boot lock absent");return;}
+        String uid=findUid(run(CMD,"package","list","packages","-U","--user","0",APP));
+        if(!held(snapshot,uid)) {log("lock owner mismatch");return;}
+        String now=power();
+        if(!asleep(now)||!held(now,uid))return;
+        // The registered receiver releases W in SCREEN_OFF, not in xy.android.acc.off.
+        // Never start a stopped app, send globally or send a synthetic power key.
+        String result=run(CMD,"activity","broadcast","--user","0","--receiver-registered-only",
+            "--receiver-foreground","-p",APP,"-a","android.intent.action.SCREEN_OFF");
+        log("late SCREEN_OFF completed="+result.contains("Broadcast completed")
+            +" lockStillHeld="+held(power(),uid));
+    }
+    static boolean canCancel(boolean sleeping, int state, int connection, boolean discovering) {
+        return sleeping && state==12 && connection==0 && discovering;
+    }
+    static String counter() {
+        try(BufferedReader r=new BufferedReader(new FileReader("/sys/kernel/debug/wakeup_sources"))) {
+            String s;
+            while((s=r.readLine())!=null) {
+                String[] cols=s.trim().split("\\s+");
+                if(cols.length>=5 && cols[0].equals("bt_drv"))return cols[2]+"/"+cols[3];
+            }
+        } catch(IOException ignored) {}
+        return "unknown";
+    }
+    static void bluetooth() throws Exception {
+        Class<?> looper=Class.forName("android.os.Looper");
+        if(looper.getMethod("myLooper").invoke(null)==null)looper.getMethod("prepare").invoke(null);
+        Class<?> a=Class.forName("android.bluetooth.BluetoothAdapter");
+        Object bt=a.getMethod("getDefaultAdapter").invoke(null);
+        if(bt==null)return;
+        int state=(Integer)a.getMethod("getState").invoke(bt);
+        if(state!=12){log("BT state="+state);return;}
+        int conn=(Integer)a.getMethod("getConnectionState").invoke(bt);
+        boolean scan=(Boolean)a.getMethod("isDiscovering").invoke(bt);
+        log("bt_drv events/wakes="+counter()+" discovery="+scan+" connection="+conn);
+        if(!scan || conn!=0 || !asleep(power()))return;
+        if(canCancel(true,(Integer)a.getMethod("getState").invoke(bt),
+                     (Integer)a.getMethod("getConnectionState").invoke(bt),
+                     (Boolean)a.getMethod("isDiscovering").invoke(bt))) {
+            log("classic inquiry cancelled="+a.getMethod("cancelDiscovery").invoke(bt));
+        }
+    }
+    public static void main(String[] args) throws Exception {
+        if(args.length!=1 || !("first".equals(args[0])||"retry".equals(args[0])))return;
+        String s=power();
+        if(!asleep(s)) {log("skip, not asleep");return;}
+        try {receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
+        try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
+    }
+}

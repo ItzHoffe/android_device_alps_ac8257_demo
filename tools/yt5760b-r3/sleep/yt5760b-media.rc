@@ -1,0 +1,11 @@
+service yt5760b_media /system/bin/app_process64 /system/bin --nice-name=yt5760b_media R22Audio
+    class late_start
+    user shell
+    group shell audio
+    seclabel u:r:shell:s0
+    setenv CLASSPATH /system/framework/yt5760b-media.jar
+    disabled
+    stdio_to_kmsg
+
+on property:sys.boot_completed=1
+    start yt5760b_media

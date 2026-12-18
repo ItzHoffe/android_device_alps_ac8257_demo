@@ -408,6 +408,61 @@ static void wake_poll(struct wake_exchange *w, int fd, int64_t now)
     if (n != (ssize_t)len) w->stage = 0;
 }
 
+/* R23: bounded post-standby checks. No wake lock, direct UART access or
+ * synchronous Android command on the serial thread. Child owns a process
+ * group so an ON edge also cancels a dumpsys/cmd subprocess. */
+static struct {
+    pid_t pid;
+    int64_t due, deadline;
+    unsigned attempt;
+} quiet;
+
+static void quiet_cancel(void)
+{
+    quiet.due = 0;
+    if (quiet.pid > 0) {
+        if (kill(-quiet.pid, SIGKILL) < 0)
+            kill(quiet.pid, SIGKILL);
+    }
+}
+
+static void quiet_poll(int64_t now, bool allowed)
+{
+    if (quiet.pid > 0) {
+        int status = 0;
+        pid_t p = waitpid(quiet.pid, &status, WNOHANG);
+        if (!p || (p < 0 && errno == EINTR)) {
+            if (now > quiet.deadline || !allowed) {
+                if (kill(-quiet.pid, SIGKILL) < 0)
+                    kill(quiet.pid, SIGKILL);
+            }
+            return;
+        }
+        quiet.pid = 0;
+        fprintf(stderr, "yt5760b-acc: R23 sleep check status=%d\n", status);
+    }
+    if (!allowed || !quiet.due || now < quiet.due || !framework_ready())
+        return;
+    /* No further work if the CPU slept and the deadline went stale. */
+    if (now > quiet.due + 2000) {
+        quiet.due = 0;
+        return;
+    }
+    unsigned attempt = ++quiet.attempt;
+    quiet.due = attempt == 1 ? now+8000 : attempt == 2 ? now+16000 : 0;
+    quiet.deadline = now + 6000;
+    quiet.pid = fork();
+    if (!quiet.pid) {
+        if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
+            _exit(126);
+        execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
+              attempt == 1 ? "first" : "retry", (char *)NULL);
+        _exit(127);
+    }
+    if (quiet.pid > 0)
+        setpgid(quiet.pid,quiet.pid);
+}
+
 static void monitor_acc(int serial, int gpio)
 {
     struct pollfd input = { .fd = serial, .events = POLLIN };
@@ -450,6 +505,7 @@ static void monitor_acc(int serial, int gpio)
         int64_t now = clock_ms(CLOCK_MONOTONIC);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         if (resumed_offset > suspend_offset + 100) {
+            quiet_cancel();
             wake = (struct wake_exchange){0};
             if (state.sent && state.off && writable && framework_ready())
                 wake = (struct wake_exchange){.stage=WAIT_REASON,.start=now};
@@ -477,6 +533,7 @@ static void monitor_acc(int serial, int gpio)
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
             drain = false;
+            quiet_poll(now, state.off && state.sent && worker.asleep_requested);
             if (wake.stage && wake.stage != WAIT_REASON && !frame.used && !state.pending)
                 wake_poll(&wake, serial, now);
             if (!state.pending && worker.pending != 223)
@@ -524,6 +581,8 @@ static void monitor_acc(int serial, int gpio)
                     return;
                 }
                 worker.asleep_requested = true;
+                quiet.attempt = 0;
+                quiet.due = now + 2000;
                 // Allow TX to progress and a fast ON to cancel before Android sleeps.
                 sleep_at = now + 40;
                 worker.pending = 223;
@@ -559,8 +618,10 @@ static void monitor_acc(int serial, int gpio)
                 gps_edge(event == ACC_OFF, now);
                 app_edge(event == ACC_OFF, now);
             }
-            if (event == ACC_ON)
+            if (event == ACC_ON) {
+                quiet_cancel();
                 wake_if_needed();
+            }
             if (event == STANDBY_REQUEST)
                 fprintf(stderr, "yt5760b-acc: standby request off=%d\n", state.off);
             observe(&state, event, now);
@@ -599,6 +660,7 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                quiet_cancel();
                 gps_release();
                 /* A lost port invalidates any queued OFF command. */
                 if (app.off)
