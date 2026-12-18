@@ -1,0 +1,25 @@
+--- a/services/camera/libcameraservice/common/CameraProviderManager.cpp
++++ b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+@@ -68,6 +68,22 @@
+                 [&ret](const hardware::hidl_vec<hardware::hidl_string> &registered) {
+                     ret = registered;
+                 });
++        // YT5760B only. Notifications were registered before this snapshot.
++        // Preserve other manifest entries, including unrelated lazy HALs.
++        bool ready = false;
++        auto status = manager->listByInterface(provider::V2_4::ICameraProvider::descriptor,
++                [&ready](const hardware::hidl_vec<hardware::hidl_string> &names) {
++                    for (const auto& name : names) {
++                        if (name == "internal/0") ready = true;
++                    }
++                });
++        if (status.isOk() && !ready) {
++            std::vector<hardware::hidl_string> keep;
++            for (const auto& name : ret) {
++                if (name != "internal/0") keep.push_back(name);
++            }
++            ret = keep;
++        }
+     }
+     return ret;
+ }
