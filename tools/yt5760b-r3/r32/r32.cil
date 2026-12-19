@@ -1,0 +1,3 @@
+; ART takes an advisory lock when opening the boot image from app_process.
+; This grants no permission to modify system files.
+(allow yt5760b_acc system_file (file (lock)))
