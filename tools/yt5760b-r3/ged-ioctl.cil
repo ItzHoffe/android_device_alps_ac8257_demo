@@ -1,0 +1,6 @@
+; Only the observed compositor and SurfaceFlinger GPU requests.
+; Existing vendor policy grants the base file permissions on proc_ged.
+(allowx hal_graphics_composer_default proc_ged (ioctl file (0x6701 0x6765 0x6766 0x6769)))
+(allowx surfaceflinger proc_ged (ioctl file (0x6765)))
+; R24 MtkOmxVdecDecod uses GE_GET and GE_SET via the existing vendor file grant.
+(allowx mediacodec proc_ged (ioctl file (0x6765 0x6766)))
