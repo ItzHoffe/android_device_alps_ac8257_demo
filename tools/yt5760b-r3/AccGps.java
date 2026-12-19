@@ -26,6 +26,7 @@ public final class AccGps {
             if (s.equals("mStarted=true") || s.startsWith("mStarted=true ")) active=true;
             if (s.startsWith("UpdateRecord[gps ")) {
                 if (pause && !s.startsWith("UpdateRecord[gps org.librehu.launcher(")
+                          && !s.startsWith("UpdateRecord[gps org.librehu.headunit(")
                           && !s.startsWith("UpdateRecord[gps org.librehu.service(")) return false;
                 client=true;
             }

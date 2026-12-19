@@ -1,0 +1,7 @@
+; Restore the OMX HAL server memberships and allow worker creation.
+(typeattributeset halserverdomain (mediacodec))
+(typeattributeset hal_omx (mediacodec))
+(allow mediacodec self (process (fork)))
+; Read-only AndroidRuntime options. No writable executable memory.
+(allow yt26_media device_config_runtime_native_boot_prop (file (getattr open read map)))
+(allow yt5760b_acc device_config_runtime_native_boot_prop (file (getattr open read map)))
