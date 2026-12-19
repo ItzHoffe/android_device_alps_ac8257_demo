@@ -1,0 +1,2 @@
+(allow system_server inputflinger_service (service_manager (add)))
+(allow system_server thermal_service (service_manager (add)))

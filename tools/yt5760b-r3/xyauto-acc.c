@@ -25,17 +25,11 @@
 static bool framework_ready(void)
 {
 #ifdef __ANDROID__
-    // R3 diagnostic only. Never change enforcement or broaden the serial policy.
-    char complete[PROP_VALUE_MAX] = {0}, mode = '?';
-    if (__system_property_get("sys.boot_completed", complete) != 1 ||
-        complete[0] != '1' || access("/system/bin/input", X_OK))
-        return false;
-    int fd = open("/sys/fs/selinux/enforce", O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
-        return false;
-    ssize_t n = read(fd, &mode, 1);
-    close(fd);
-    return n == 1 && mode == '0';
+    // R26 uses named device permissions in enforcing mode. Readiness is an
+    // Android lifecycle check and must not depend on disabling SELinux.
+    char complete[PROP_VALUE_MAX] = {0};
+    return __system_property_get("sys.boot_completed", complete) == 1 &&
+           complete[0] == '1' && access("/system/bin/input", X_OK) == 0;
 #else
     return getenv("MOCK_BLOCK") == NULL;
 #endif

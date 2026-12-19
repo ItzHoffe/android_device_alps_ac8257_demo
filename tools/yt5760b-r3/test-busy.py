@@ -13,7 +13,7 @@ static int __system_property_get(const char *key,char *buf){
 }""")
     source=source.replace('/dev/ttyS2',os.ttyname(slave)).replace('/dev/mygpio','/dev/null')
     source=source.replace('ioctl(fd, XY_ACC_STATE, &state)','(fd < 0 ? -1 : 0)')
-    source=source.replace('/system/bin/input','/bin/echo').replace('/sys/fs/selinux/enforce','./mode')
+    source=source.replace('/system/bin/input','/no-such-input' if mode=='missing-input' else '/bin/echo').replace('/sys/fs/selinux/enforce','./mode')
     pathlib.Path('mode').write_text('1' if mode=='enforcing' else '0')
     pathlib.Path('mock.c').write_text(source)
     subprocess.run(['gcc','-I'+str(root),'-Wall','-Werror','mock.c','-o','mock'],check=True)
@@ -32,7 +32,7 @@ static int __system_property_get(const char *key,char *buf){
         data=os.read(master,128) if select.select([master],[],[],0)[0] else b''
         cmds=os.read(p.stdout.fileno(),256) if select.select([p.stdout],[],[],0)[0] else b''
         print(mode,data.hex(),cmds)
-        if mode=='ready':
+        if mode in ('ready','enforcing'):
             assert data==bytes.fromhex('5aa5030515e6')
             assert cmds==b'keyevent KEYCODE_SLEEP\nkeyevent KEYCODE_WAKEUP\n'
         else:
@@ -41,5 +41,5 @@ static int __system_property_get(const char *key,char *buf){
         p.terminate();p.wait();os.close(master);os.close(slave)
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
-    for mode in ('booting','enforcing','ready'):
+    for mode in ('booting','missing-input','enforcing','ready'):
         test(mode)

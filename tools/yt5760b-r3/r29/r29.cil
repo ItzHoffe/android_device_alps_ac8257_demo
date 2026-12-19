@@ -1,0 +1,1 @@
+(allow bpfloader bpf_progs_loaded_prop (property_service (set)))

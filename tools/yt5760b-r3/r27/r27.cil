@@ -1,0 +1,8 @@
+(allow system_server_startup system_server_startup_tmpfs (file (execute)))
+(allow system_server_startup dalvikcache_data_file (file (execute)))
+(allow init yt5760b_acc_exec (file (getattr open read map execute)))
+(allow mediacodec vndbinder_device (chr_file (getattr open read write ioctl map)))
+(allow mediacodec vndservicemanager (binder (call transfer)))
+(allow vndservicemanager mediacodec (dir (search)))
+(allow vndservicemanager mediacodec (file (read open)))
+(allow vndservicemanager mediacodec (process (getattr)))
