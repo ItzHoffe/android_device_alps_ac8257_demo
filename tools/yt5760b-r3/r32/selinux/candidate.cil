@@ -1,0 +1,3 @@
+(allow mtk_hal_camera atc_backcar_prop (file (map)))
+(allow bootanim gpu_device (dir (search)))
+(allow camhal3lite gpu_device (chr_file (map)))
