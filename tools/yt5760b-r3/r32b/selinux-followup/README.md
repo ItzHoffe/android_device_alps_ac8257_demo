@@ -1,5 +1,7 @@
 # R32B offline SELinux follow-up
 
+These changes are included in [R32B revision 2](../rev2/README.md). The notes below describe their initial offline evaluation.
+
 Local candidates only. The signed R32B ZIPs do not include these changes. No new on-unit data was collected.
 
 ## ACC logging

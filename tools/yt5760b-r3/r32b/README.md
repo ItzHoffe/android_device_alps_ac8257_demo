@@ -1,5 +1,7 @@
 # R32B offline test for YT5760B
 
+[Revision 2](rev2/README.md) supersedes this baseline for testing. Use its matching install and rollback manifests.
+
 R32B replaces the earlier R32 test package for the original R31 baseline. It includes the existing R32 changes, the AOSP USB host feature XML and three SELinux permissions. It retains enforcing policy without permissive domains. No separate USB add-on is needed. The standalone USB add-ons change the input hash, so revert any installed add-on using its own matching rollback before using this preflight.
 
 The only new vendor permissions relative to R32 are bootanim search on gpu_device directories, camhal3lite map on gpu_device character devices and mtk_hal_camera map on atc_backcar_prop files. Camera behavior remains untested. The system feature should allow OpenHeadUnit to detect host support. Actual wired projection requires a phone test on the four-pin host port.
