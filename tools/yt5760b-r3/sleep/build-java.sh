@@ -3,8 +3,9 @@ set -euo pipefail
 : "${R8_JAR:?Set R8_JAR to the Android SDK r8.jar}"
 src=$(cd "$(dirname "$0")" && pwd)
 mkdir -p classes
-javac --release 8 -d classes "$src"/{R22Audio,Check,R23Quiet,Test}.java
+javac --release 8 -d classes "$src"/{R22Audio,Check,Curve,R23Quiet,Test}.java
 java -ea -cp classes Check
+java -ea -cp classes Curve
 java -ea -cp classes Test
 d8=(java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 29)
 "${d8[@]}" --output yt5760b-quiet.jar classes/R23Quiet.class

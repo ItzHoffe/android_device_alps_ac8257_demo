@@ -11,6 +11,12 @@ public final class R22Audio {
                        int index, int max) {
         if (!active || master || muted || devices == 0 || (devices & ~LOCAL) != 0
             || index <= 0 || max <= 0 || index > max) return 0;
+        // R23B: compensate part of the second attenuation on the 15-step
+        // media route. Keep zero, the measured step 5 and all higher gains.
+        if (max == 15 && index < 5) {
+            int tenths = index == 1 ? 12 : index == 2 ? 24 : index == 3 ? 36 : 47;
+            return (int)((long)LIMIT * tenths / 150);
+        }
         return (int)((long)LIMIT * index / max);
     }
     static byte[] packet(int gain) {

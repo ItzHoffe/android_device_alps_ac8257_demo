@@ -1,4 +1,16 @@
-# LineageOS 17.1 pour l'UJC201 (Jancar, Autochips AC8257) — branche experimentale
+# YT5760B · LineageOS 17.1 · R23B
+
+La branche `xyauto/lineage-17.1` contient le portage YT5760B pour Android 10 ARM64 avec le noyau 4.19.325 R21 et PowerVR DDK 1.11. Voir les [résultats détaillés en anglais](README.en.md) et les [instructions de préparation de R23B](tools/yt5760b-r3/sleep/README.md).
+
+- **Vulkan 1.1.100** sur PowerVR Rogue GE8300. En ARM32 et ARM64, les 4 096 pixels du test hors écran étaient corrects avant et après la veille.
+- **Veille profonde** avec Bluetooth et HeadunitRevived activés. Sur un cycle de 188 secondes contact coupé, le noyau est entré en veille profonde après environ 34 secondes et y est resté environ 150 secondes.
+- **Réveil sans redémarrage** avec le même identifiant de démarrage. L’écran, le tactile, le son et ADB sur USB fonctionnaient au réveil. Le noyau a enregistré une mise en veille réussie et aucun échec.
+
+---
+
+## Documentation amont UJC201
+
+### LineageOS 17.1 pour l'UJC201 (Jancar, Autochips AC8257) — branche experimentale
 
 *English: [README.en.md](README.en.md)*
 

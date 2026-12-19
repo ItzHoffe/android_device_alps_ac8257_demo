@@ -1,4 +1,24 @@
-# LineageOS 17.1 for the UJC201 (Jancar, Autochips AC8257) — experimental branch
+# YT5760B · LineageOS 17.1 · R23B
+
+The `xyauto/lineage-17.1` branch contains the YT5760B integration for Android 10 with ARM64 userspace, the 4.19.325 R21 kernel and PowerVR DDK 1.11. The [R23B build instructions](tools/yt5760b-r3/sleep/README.md) require a private R22 system image and matching driver inputs.
+
+### R23B hardware results
+
+| Check | Result on the YT5760B |
+| --- | --- |
+| Startup | Android completed boot and opened LibreHU Home. Six-pin USB ADB connected. |
+| Vulkan | The PowerVR Rogue GE8300 reported Vulkan 1.1.100. ARM64 and ARM32 each returned all 4,096 expected pixels in a 64 × 64 offscreen clear and readback, both before and after suspend. |
+| ACC OFF | Bluetooth and HeadunitRevived stayed enabled. The MCU acknowledged standby after about 15 seconds. The startup wake lock cleared and the kernel entered deep sleep after about 34 seconds. |
+| ACC ON | After about 188 seconds with the key off, including about 150 seconds in deep sleep, the unit resumed on the same boot. EINT 144 was pending. The kernel recorded one successful suspend and no failures. |
+| After wake | The display, touch, media audio and USB ADB worked. The DSP resumed without retries. HeadunitRevived kept its process ID and Bluetooth was on. |
+
+These results cover one ignition cycle. The Vulkan check verifies GPU commands and pixel readback. Game performance, presentation to the screen and repeated long sleep cycles remain unmeasured.
+
+---
+
+## Upstream UJC201 documentation
+
+### LineageOS 17.1 for the UJC201 (Jancar, Autochips AC8257) — experimental branch
 
 *Français : [README.md](README.md)*
 

@@ -415,11 +415,13 @@ static struct {
     pid_t pid;
     int64_t due, deadline;
     unsigned attempt;
+    bool delivered, cancelled;
 } quiet;
 
 static void quiet_cancel(void)
 {
     quiet.due = 0;
+    quiet.cancelled = true;
     if (quiet.pid > 0) {
         if (kill(-quiet.pid, SIGKILL) < 0)
             kill(quiet.pid, SIGKILL);
@@ -438,6 +440,11 @@ static void quiet_poll(int64_t now, bool allowed)
             }
             return;
         }
+        if (!quiet.cancelled && p == quiet.pid && WIFEXITED(status) && WEXITSTATUS(status) == 23) {
+            quiet.delivered = true;
+            status = 0;
+            fprintf(stderr, "yt5760b-acc: R23 late OFF delivered, suppress replay\n");
+        }
         quiet.pid = 0;
         fprintf(stderr, "yt5760b-acc: R23 sleep check status=%d\n", status);
     }
@@ -451,12 +458,13 @@ static void quiet_poll(int64_t now, bool allowed)
     unsigned attempt = ++quiet.attempt;
     quiet.due = attempt == 1 ? now+8000 : attempt == 2 ? now+16000 : 0;
     quiet.deadline = now + 6000;
+    quiet.cancelled = false;
     quiet.pid = fork();
     if (!quiet.pid) {
         if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
             _exit(126);
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
-              attempt == 1 ? "first" : "retry", (char *)NULL);
+              quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"), (char *)NULL);
         _exit(127);
     }
     if (quiet.pid > 0)
@@ -581,6 +589,7 @@ static void monitor_acc(int serial, int gpio)
                     return;
                 }
                 worker.asleep_requested = true;
+                quiet.delivered = false;
                 quiet.attempt = 0;
                 quiet.due = now + 2000;
                 // Allow TX to progress and a fast ON to cancel before Android sleeps.

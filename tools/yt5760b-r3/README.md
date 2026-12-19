@@ -1,6 +1,7 @@
 # YT5760B LineageOS 17.1 integration
 
-Use the [R13 staging and test instructions](R13.md) for the current adapter.
+Use the [R23B staging guide](sleep/README.md) for the tested Vulkan, audio and sleep changes.
+The [R13 instructions](R13.md) describe an earlier baseline.
 The R3 hashes and isolated experiments below describe the historical inputs.
 
 ## R3 integration snapshot
