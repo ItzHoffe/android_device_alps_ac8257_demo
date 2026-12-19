@@ -1,5 +1,7 @@
 # R32B revision 2 offline audio policy review
 
+This candidate is included in [R32B revision 3](../rev3/README.md). The following notes describe its initial offline evaluation.
+
 Local candidate based on 7caf1fa. No recovery package has changed. This does not establish a speaker, Android Auto or sleep fix.
 
 ## Evidence
