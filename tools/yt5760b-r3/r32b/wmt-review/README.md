@@ -1,5 +1,7 @@
 # R32B revision 3 connectivity startup review
 
+This change is included in [R32B revision 4](../rev4/README.md). The notes below describe its initial offline evaluation.
+
 Local offline candidate for the original revision 3 vendor policy. No package or live device changes.
 
 ## Finding
