@@ -1,0 +1,1 @@
+(allow merged_hal_service mtk_thermal_config_prop (file (getattr open read map)))
