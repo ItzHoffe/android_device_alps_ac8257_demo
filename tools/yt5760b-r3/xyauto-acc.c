@@ -22,6 +22,18 @@
 #include <sys/system_properties.h>
 #endif
 
+// Use the existing logd policy. Never redirect worker stderr into kernel logs.
+#if defined(__ANDROID__) && !defined(ACC_HOST_TEST)
+#include <android/log.h>
+#define ACC_LOG(...) do { \
+    int acc_saved_errno = errno; \
+    (void)__android_log_print(ANDROID_LOG_INFO, "yt5760b-acc", __VA_ARGS__); \
+    errno = acc_saved_errno; \
+} while (0)
+#else
+#define ACC_LOG(...) fprintf(stderr, __VA_ARGS__)
+#endif
+
 static bool framework_ready(void)
 {
 #ifdef __ANDROID__
@@ -56,7 +68,7 @@ static void dispatch(struct power_worker *w, int64_t now)
         if (done < 0 && errno == EINTR)
             return;
         if (done < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
-            fprintf(stderr, "yt5760b-acc: input command failed\n");
+            ACC_LOG("yt5760b-acc: input command failed\n");
         w->pid = 0;
     }
     if (!w->pending)
@@ -69,10 +81,10 @@ static void dispatch(struct power_worker *w, int64_t now)
         _exit(127);
     }
     if (w->pid < 0) {
-        fprintf(stderr, "yt5760b-acc: fork failed\n");
+        ACC_LOG("yt5760b-acc: fork failed\n");
         return;
     }
-    fprintf(stderr, "yt5760b-acc: launched %s pid=%d\n", action, w->pid);
+    ACC_LOG("yt5760b-acc: launched %s pid=%d\n", action, w->pid);
     w->started = now;
     w->pending = 0;
 }
@@ -105,7 +117,7 @@ static int open_mcu(void)
     int fd = open("/dev/ttyS2", O_RDWR | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
 
     if (fd < 0) {
-        fprintf(stderr, "yt5760b-acc: serial read-only fallback\n");
+        ACC_LOG("yt5760b-acc: serial read-only fallback\n");
         fd = open("/dev/ttyS2", O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     }
     if (fd < 0)
@@ -128,10 +140,10 @@ static int open_mcu(void)
 static bool set_touch_gate(int fd, int state)
 {
     if (ioctl(fd, XY_ACC_STATE, &state) < 0) {
-        fprintf(stderr, "yt5760b-acc: touch gate: %s\n", strerror(errno));
+        ACC_LOG("yt5760b-acc: touch gate: %s\n", strerror(errno));
         return false;
     }
-    fprintf(stderr, "yt5760b-acc: touch gate %s\n", state ? "open" : "closed");
+    ACC_LOG("yt5760b-acc: touch gate %s\n", state ? "open" : "closed");
     return true;
 }
 
@@ -159,7 +171,7 @@ static void app_edge(bool off, int64_t now)
     app.present = false;
     app.due = now + (off ? 250 : 0);
     app.limit = now + (off ? 45000 : 10000);
-    fprintf(stderr, "yt5760b-acc: MCU ACC %s\n", off ? "off" : "on");
+    ACC_LOG("yt5760b-acc: MCU ACC %s\n", off ? "off" : "on");
 }
 
 static void app_poll(int64_t now)
@@ -188,7 +200,7 @@ static void app_poll(int64_t now)
             app.notified = !app.off;
             app.due = now + 500;
         }
-        fprintf(stderr, "yt5760b-acc: receiver worker status=%d\n", status);
+        ACC_LOG("yt5760b-acc: receiver worker status=%d\n", status);
     }
     if (app.off == app.notified || now < app.due || now > app.limit)
         return;
@@ -218,7 +230,7 @@ static void app_poll(int64_t now)
             return;
         app.attempts++;
         app.notified = app.off;
-        fprintf(stderr, "yt5760b-acc: notify headunit %s\n", app.off ? "off" : "on");
+        ACC_LOG("yt5760b-acc: notify headunit %s\n", app.off ? "off" : "on");
     }
 }
 
@@ -276,7 +288,7 @@ static void gps_poll(int64_t now)
         }
         if (done<0 && errno==EINTR)
             return;
-        fprintf(stderr,"yt5760b-acc: GPS worker status=%d\n",status);
+        ACC_LOG("yt5760b-acc: GPS worker status=%d\n",status);
         gps.pid = 0;
         if (gps.fd >= 0)
             close(gps.fd);
@@ -357,13 +369,13 @@ static void check_wake_reason(struct wake_exchange *w, int64_t now)
     int reason = now-w->start > 500 ? 0 : pmic_resume();
     if (reason < 0) return;
     if (!reason || !framework_ready()) {
-        fprintf(stderr,"yt5760b-acc: no confirmed PMIC wake, skip MCU TX\n");
+        ACC_LOG("yt5760b-acc: no confirmed PMIC wake, skip MCU TX\n");
         w->stage = 0;
         return;
     }
     w->stage = 1;
     w->due = now + 20;
-    fprintf(stderr,"yt5760b-acc: PMIC standby wake armed +%lld ms\n",
+    ACC_LOG("yt5760b-acc: PMIC standby wake armed +%lld ms\n",
             (long long)(now-w->start));
 }
 
@@ -377,7 +389,7 @@ static void wake_poll(struct wake_exchange *w, int fd, int64_t now)
         return;
     }
     if (w->samples < 6 && now >= w->sample) {
-        fprintf(stderr,"yt5760b-acc: wake +%lld ms KEY_POWER event0=%d event1=%d rx=%u\n",
+        ACC_LOG("yt5760b-acc: wake +%lld ms KEY_POWER event0=%d event1=%d rx=%u\n",
             (long long)(now-w->start),power_down("/dev/input/event0"),
             power_down("/dev/input/event1"),w->bytes);
         w->sample = now + (w->samples++ < 2 ? 400 : 2200);
@@ -398,7 +410,7 @@ static void wake_poll(struct wake_exchange *w, int fd, int64_t now)
         w->stage = 3; w->due = now + 20;
     } else return;
     ssize_t n = write(fd,frame,len);
-    fprintf(stderr,"yt5760b-acc: wake TX %02x %zd/%zu\n",frame[3],n,len);
+    ACC_LOG("yt5760b-acc: wake TX %02x %zd/%zu\n",frame[3],n,len);
     if (n != (ssize_t)len) w->stage = 0;
 }
 
@@ -437,10 +449,10 @@ static void quiet_poll(int64_t now, bool allowed)
         if (!quiet.cancelled && p == quiet.pid && WIFEXITED(status) && WEXITSTATUS(status) == 23) {
             quiet.delivered = true;
             status = 0;
-            fprintf(stderr, "yt5760b-acc: R23 late OFF delivered, suppress replay\n");
+            ACC_LOG("yt5760b-acc: R23 late OFF delivered, suppress replay\n");
         }
         quiet.pid = 0;
-        fprintf(stderr, "yt5760b-acc: R23 sleep check status=%d\n", status);
+        ACC_LOG("yt5760b-acc: R23 sleep check status=%d\n", status);
     }
     if (!allowed || !quiet.due || now < quiet.due || !framework_ready())
         return;
@@ -523,7 +535,7 @@ static void monitor_acc(int serial, int gpio)
             /* Suppress delayed OFF after resume. Only real ON notifies the app. */
             if (app.off)
                 app.limit = 0;
-            fprintf(stderr, "yt5760b-acc: kernel resumed, waiting for MCU ON\n");
+            ACC_LOG("yt5760b-acc: kernel resumed, waiting for MCU ON\n");
         }
         if (wake.stage == WAIT_REASON)
             check_wake_reason(&wake, now);
@@ -548,7 +560,7 @@ static void monitor_acc(int serial, int gpio)
                 /* No retries on a short write. Never replay a partial frame. */
                 startup_done = true;
                 ssize_t sent = write(serial, gps_ready, sizeof(gps_ready));
-                fprintf(stderr, "yt5760b-acc: GPS ready TX %zd/5\n", sent);
+                ACC_LOG("yt5760b-acc: GPS ready TX %zd/5\n", sent);
             }
             if (worker.pending == 223 && now >= sleep_at && !frame.used) {
                 if (!state.off || now - sleep_at > 500 || !framework_ready()) {
@@ -561,7 +573,7 @@ static void monitor_acc(int serial, int gpio)
             }
             if (due(&state, now) && !frame.used) {
                 if (!writable || !framework_ready() || worker.pid > 0 || worker.pending) {
-                    fprintf(stderr, "yt5760b-acc: standby deferred, adapter not ready\n");
+                    ACC_LOG("yt5760b-acc: standby deferred, adapter not ready\n");
                     state.pending = false;
                     continue;
                 }
@@ -579,7 +591,7 @@ static void monitor_acc(int serial, int gpio)
                     continue;
                 }
                 if (n != (ssize_t)sizeof(standby_ack)) {
-                    fprintf(stderr, "yt5760b-acc: incomplete standby TX %zd\n", n);
+                    ACC_LOG("yt5760b-acc: incomplete standby TX %zd\n", n);
                     return;
                 }
                 worker.asleep_requested = true;
@@ -591,7 +603,7 @@ static void monitor_acc(int serial, int gpio)
                 worker.pending = 223;
                 state.sent = true;
                 state.pending = false;
-                fprintf(stderr, "yt5760b-acc: standby acknowledged\n");
+                ACC_LOG("yt5760b-acc: standby acknowledged\n");
             }
             continue;
         }
@@ -603,10 +615,10 @@ static void monitor_acc(int serial, int gpio)
         if (size <= 0)
             break;
         if (wake.stage && wake.bytes < 32)
-            fprintf(stderr,"yt5760b-acc: wake RX count=%zd first=%02x\n",size,bytes[0]);
+            ACC_LOG("yt5760b-acc: wake RX count=%zd first=%02x\n",size,bytes[0]);
         if (wake.stage) wake.bytes += size;
         if (!startup_done)
-            fprintf(stderr, "yt5760b-acc: unsolicited MCU RX, skip GPS ready\n");
+            ACC_LOG("yt5760b-acc: unsolicited MCU RX, skip GPS ready\n");
         startup_done = true;
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
@@ -626,7 +638,7 @@ static void monitor_acc(int serial, int gpio)
                 wake_if_needed();
             }
             if (event == STANDBY_REQUEST)
-                fprintf(stderr, "yt5760b-acc: standby request off=%d\n", state.off);
+                ACC_LOG("yt5760b-acc: standby request off=%d\n", state.off);
             observe(&state, event, now);
             if (event == STANDBY_REQUEST)
                 continue;
@@ -643,13 +655,6 @@ static void monitor_acc(int serial, int gpio)
 
 int main(void)
 {
-#if defined(__ANDROID__) && !defined(ACC_HOST_TEST)
-    int logfd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC | O_NONBLOCK);
-    if (logfd >= 0 && logfd != STDERR_FILENO) {
-        dup2(logfd, STDERR_FILENO);
-        close(logfd);
-    }
-#endif
     for (;;) {
         dispatch(&worker, clock_ms(CLOCK_MONOTONIC));
         if (app.pid > 0 && !app.off)
@@ -675,7 +680,7 @@ int main(void)
                 close(serial);
                 set_touch_gate(gpio, 1);
             } else {
-                fprintf(stderr, "yt5760b-acc: MCU serial: %s\n", strerror(errno));
+                ACC_LOG("yt5760b-acc: MCU serial: %s\n", strerror(errno));
             }
         }
         close(gpio);
