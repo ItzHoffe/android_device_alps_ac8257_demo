@@ -1,0 +1,1 @@
+(genfscon sysfs /devices/platform/bootdevice/mmc_host/mmc0/mmc0:0001/block/mmcblk0/queue/scheduler (u object_r sysfs_io_sched_tuneable ((s0) (s0))))
