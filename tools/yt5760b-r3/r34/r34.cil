@@ -1,0 +1,1 @@
+(allow mediacodec Vcodec_device (chr_file (map)))

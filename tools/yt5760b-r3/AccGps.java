@@ -1,92 +1,42 @@
+import android.location.ILocationManager;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.IPowerManager;
+import android.os.ServiceManager;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 import java.io.*;
-import java.util.concurrent.TimeUnit;
 import java.lang.reflect.Method;
 
-// Android 10 IGnss/default. Keep the framework callback and session parameters intact.
+// Android 10. Only the ACC daemon's socket handshake authorizes an OFF lease.
 public final class AccGps {
-    static final String IFACE = "android.hardware.gnss@1.0::IGnss";
-    static final int START=2, STOP=3;
-    static String run(String... args) throws Exception {
-        Process p = new ProcessBuilder(args).start();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-            StringBuilder b = new StringBuilder();
-            String s;
-            while ((s=r.readLine())!=null) {
-                if (b.length()>1048576) throw new IOException("unexpected report length");
-                b.append(s).append('\n');
-            }
-            if (!p.waitFor(2,TimeUnit.SECONDS) || p.exitValue()!=0) throw new IOException(args[0]);
-            return b.toString().trim();
-        } finally { p.destroy(); }
+    static boolean asleep() throws Exception {
+        IPowerManager pm=IPowerManager.Stub.asInterface(ServiceManager.checkService("power"));
+        return pm!=null && !pm.isInteractive();
     }
-    static boolean wanted(String dump, boolean pause) {
-        boolean active=false, client=false;
-        for (String line: dump.split("\n")) {
-            String s=line.trim();
-            if (s.equals("mStarted=true") || s.startsWith("mStarted=true ")) active=true;
-            if (s.startsWith("UpdateRecord[gps ")) {
-                if (pause && !s.startsWith("UpdateRecord[gps org.librehu.launcher(")
-                          && !s.startsWith("UpdateRecord[gps org.librehu.headunit(")
-                          && !s.startsWith("UpdateRecord[gps org.librehu.service(")) return false;
-                client=true;
-            }
-        }
-        return active && client;
+
+    static boolean command(ILocationManager location, IBinder token, boolean off) throws Exception {
+        Bundle b=new Bundle();
+        b.putBinder("lease",token);
+        b.putBoolean("off",off);
+        return location.sendExtraCommand("gps","yt5760b.acc.lease",b);
     }
-    // Do not enumerate /proc (hidepid=2). A live location Binder identifies
-    // the same system_server instance throughout this one OFF/ON cycle.
-    static Object owner() throws Exception {
-        return Class.forName("android.os.ServiceManager").getMethod("getService",String.class)
-                .invoke(null,"location");
+
+    static boolean closed(int ms) throws Exception {
+        StructPollfd p=new StructPollfd();
+        p.fd=FileDescriptor.in;
+        p.events=(short)OsConstants.POLLIN;
+        return Os.poll(new StructPollfd[]{p},ms)>0;
     }
-    static boolean sameOwner(Object location) throws Exception {
-        return location!=null && location==owner() && (Boolean)Class.forName("android.os.IBinder")
-                .getMethod("isBinderAlive").invoke(location);
-    }
-    static boolean requested(boolean pause,Object location) throws Exception {
-        if (!sameOwner(location)) return false;
-        String report=run("/system/bin/dumpsys","-t","2","location");
-        if (!wanted(report,pause)) return false;
-        Object service=proxy("android.location.ILocationManager",location);
-        return (Boolean)Class.forName("android.location.ILocationManager")
-            .getMethod("isLocationEnabledForUser",int.class).invoke(service,0) && sameOwner(location);
-    }
-    static Object proxy(String iface,Object token) throws Exception {
-        return Class.forName(iface+"$Stub").getMethod("asInterface",Class.forName("android.os.IBinder"))
-            .invoke(null,token);
-    }
-    static final class Gnss {
-        final Class<?> parcel=Class.forName("android.os.HwParcel");
-        final Method tx=Class.forName("android.os.IHwBinder").getMethod("transact",int.class,parcel,parcel,int.class);
-        final Object remote=Class.forName("android.os.HwBinder").getMethod("getService",String.class,String.class,boolean.class).invoke(null,IFACE,"default",false);
-        Gnss() throws Exception {
-            if (remote==null) throw new IOException("GNSS unavailable");
-        }
-        boolean call(int code) throws Exception {
-            Object q=parcel.getConstructor().newInstance(), a=parcel.getConstructor().newInstance();
-            try {
-                parcel.getMethod("writeInterfaceToken",String.class).invoke(q,IFACE);
-                tx.invoke(remote,code,q,a,0);
-                parcel.getMethod("verifySuccess").invoke(a);
-                return (Boolean) parcel.getMethod("readBool").invoke(a);
-            } finally {
-                parcel.getMethod("release").invoke(q);
-                parcel.getMethod("release").invoke(a);
-            }
-        }
-    }
+
     // Android 10 STATE_ON, STATE_DISCONNECTED, SCAN_MODE_NONE and CONNECTABLE.
     // Leave pairing, calls, audio, discovery and the adapter enable setting alone.
     static boolean idle(int state, int connection, int mode, boolean discovery, int[] profiles) {
         if (state!=12 || connection!=0 || mode!=21 || discovery || profiles.length!=4) return false;
         for (int p:profiles) if (p!=0) return false;
         return true;
-    }
-    static boolean asleep() throws Exception {
-        Object token=Class.forName("android.os.ServiceManager").getMethod("getService",String.class)
-                .invoke(null,"power");
-        String iface="android.os.IPowerManager";
-        return token!=null && !(Boolean)Class.forName(iface).getMethod("isInteractive").invoke(proxy(iface,token));
     }
     static final class Radio {
         final Class<?> a=Class.forName("android.bluetooth.BluetoothAdapter");
@@ -125,75 +75,43 @@ public final class AccGps {
                 .invoke(null,"YT-AccGps",s);
         } catch(Exception ignored) {}
     }
-    static void resume(Gnss g,Object location) {
-        for (int i=0;i<3;i++) {
-            try {
-                if (i!=0) Thread.sleep(800);
-                if (!requested(false,location)) {log("session no longer requested");return;}
-                if (g.call(START)) {log("resumed on wake");return;}
-            } catch(Exception e) {log("resume check "+e.getClass().getName());}
-        }
-        log("GNSS resume unsuccessful");
-    }
-    static boolean closed(FileDescriptor fd,int timeout) throws Exception {
-        Class<?> poll=Class.forName("android.system.StructPollfd");
-        Object item=poll.getConstructor().newInstance();
-        poll.getField("fd").set(item,fd);
-        poll.getField("events").setShort(item,(short)1); // POLLIN, HUP/ERR implicit
-        Object list=java.lang.reflect.Array.newInstance(poll,1);
-        java.lang.reflect.Array.set(list,0,item);
-        return (Integer)Class.forName("android.system.Os").getMethod("poll",list.getClass(),int.class)
-            .invoke(null,list,timeout)>0;
-    }
+
     public static void main(String[] args) throws Exception {
-        if (args.length!=1) return;
-        if ("inspect".equals(args[0])) {
-            new Gnss();
-            System.out.println("GNSS available, eligible="+requested(true,owner()));
-            return;
-        }
-        if (!"acc".equals(args[0])) return;
-        // The parent cancels before the permit, or closes the socket on ON,
-        // resume and UART loss. Never change hardware before its acknowledgement.
-        for (int i=0;!asleep();i++) {
-            if (i>=5) return;
-            Thread.sleep(300);
-        }
-        // Use the original socket even if ART has redirected the Java streams.
-        FileOutputStream permit=new FileOutputStream(FileDescriptor.out);
-        permit.write(82); permit.flush();
+        if (args.length!=1 || !"acc".equals(args[0])) return;
+        // The parent cancels pre-permit on rapid ON and closes the socket on resume.
         FileInputStream lease=new FileInputStream(FileDescriptor.in);
-        if (lease.read()!=65) return;
-        log("R33 standby permit");
-        Object location=null;
-        Gnss g=null;
+        FileOutputStream permit=new FileOutputStream(FileDescriptor.out);
+        permit.write('R');
+        permit.flush();
+        if (lease.read()!='A') return;
+        IBinder token=new Binder();
+        ILocationManager location=null;
         Radio radio=null;
-        boolean paused=false, quiet=false;
+        boolean sent=false, quiet=false;
         try {
-            // The first sample can race the receiver releasing its session.
-            // Poll the lease for EOF between attempts so a quick ON cancels retries.
-            for (int attempt=0;attempt<5 && asleep();attempt++) {
-                if (!paused) try {
-                    location=owner();
-                    if (requested(true,location)) {
-                        g=new Gnss();
-                        if (asleep() && sameOwner(location)) paused=g.call(STOP);
-                    }
-                } catch(Exception e) {log("GNSS check "+e.getClass().getName());}
-                if (!quiet) try {
+            // Permit first so slow framework startup cannot race the six-second parent timeout.
+            for (int i=0;i<20 && !asleep();i++) if (closed(250)) return;
+            for (int i=0;i<5 && !closed(0) && asleep();i++) {
+                if (!sent) try {
+                    location=ILocationManager.Stub.asInterface(ServiceManager.checkService("location"));
+                    if (location!=null && !closed(0)) sent=command(location,token,true);
+                } catch (Exception e) {log("location lease "+e.getClass().getName());}
+                if (!quiet && !closed(0)) try {
                     if (radio==null) radio=new Radio();
                     quiet=radio.quiet();
-                } catch(Exception e) {log("BT check "+e.getClass().getName());}
-                log("R33 attempt="+attempt+" paused="+paused+" quiet="+quiet);
-                if (paused && quiet) break;
-                if (attempt<4 && closed(lease.getFD(),1500*(attempt+1))) return;
+                } catch (Exception e) {log("BT quiet "+e.getClass().getName());}
+                log("R34 lease="+sent+" quiet="+quiet);
+                if (sent && quiet) break;
+                if (i<4 && closed(1500*(i+1))) return;
             }
-            if (paused || quiet) lease.read();
+            if (sent || quiet) lease.read();
         } finally {
+            // A dead worker also releases its token in system_server.
             try {
+                if (sent) command(location,token,false);
+            } finally {
                 if (quiet) radio.restore();
-            } catch(Exception e) {log("BT restore check "+e.getClass().getName());}
-            finally {if (paused) resume(g,location);}
+            }
         }
     }
 }
