@@ -239,7 +239,8 @@ static void app_poll(int64_t now)
 static struct {
     pid_t pid;
     int fd;
-    bool off, tried, granted;
+    bool off, granted;
+    unsigned attempts;
     int64_t due, deadline;
 } gps = {.fd = -1};
 
@@ -255,7 +256,7 @@ static void gps_release(void)
     gps.fd = -1;
     gps.off = false;
     gps.granted = false;
-    gps.tried = false;
+    gps.attempts = 0;
 }
 
 static void gps_edge(bool off, int64_t now)
@@ -264,7 +265,7 @@ static void gps_edge(bool off, int64_t now)
         gps_release();
     else if (!gps.off) {
         gps.off = true;
-        gps.due = now + 1500;
+        gps.due = now + 350;
     }
 }
 
@@ -295,9 +296,10 @@ static void gps_poll(int64_t now)
         gps.fd = -1;
         gps.granted = false;
     }
-    if (!gps.off || gps.tried || now < gps.due || !framework_ready())
+    if (!gps.off || gps.attempts >= 2 || now < gps.due || !framework_ready())
         return;
-    gps.tried = true;
+    gps.attempts++;
+    gps.due = now + 8000;
     int pair[2];
     if (socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,pair))
         return;
@@ -462,7 +464,7 @@ static void quiet_poll(int64_t now, bool allowed)
         return;
     }
     unsigned attempt = ++quiet.attempt;
-    quiet.due = attempt == 1 ? now+8000 : attempt == 2 ? now+16000 : 0;
+    quiet.due = attempt == 1 ? now+8000 : attempt == 2 ? now+10000 : attempt == 3 ? now+14000 : 0;
     quiet.deadline = now + 6000;
     quiet.cancelled = false;
     quiet.pid = fork();
@@ -564,11 +566,14 @@ static void monitor_acc(int serial, int gpio)
             }
             if (worker.pending == 223 && now >= sleep_at && !frame.used) {
                 if (!state.off || now - sleep_at > 500 || !framework_ready()) {
+                    gps_release();
                     wake_if_needed();
                 } else {
                     dispatch(&worker, now);
-                    if (worker.pending == 223)
-                        wake_if_needed(); // fork failed, never spin or send a stale sleep
+                    if (worker.pending == 223) {
+                        gps_release();
+                        wake_if_needed(); // fork failed
+                    }
                 }
             }
             if (due(&state, now) && !frame.used) {
@@ -594,6 +599,9 @@ static void monitor_acc(int serial, int gpio)
                     ACC_LOG("yt5760b-acc: incomplete standby TX %zd\n", n);
                     return;
                 }
+                // On an OFF boot, framework readiness can precede standby by
+                // tens of seconds. Start the lease clock only after a full ACK.
+                gps_edge(true, now);
                 worker.asleep_requested = true;
                 quiet.delivered = false;
                 quiet.attempt = 0;
@@ -630,7 +638,7 @@ static void monitor_acc(int serial, int gpio)
                 continue;
             }
             if (writable && (event == ACC_ON || event == ACC_OFF)) {
-                gps_edge(event == ACC_OFF, now);
+                if (event == ACC_ON) gps_release();
                 app_edge(event == ACC_OFF, now);
             }
             if (event == ACC_ON) {

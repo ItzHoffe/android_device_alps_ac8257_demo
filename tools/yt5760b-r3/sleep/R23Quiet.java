@@ -42,13 +42,28 @@ public final class R23Quiet {
         Matcher m=Pattern.compile("(?m)^package:org\\.librehu\\.headunit +uid:([0-9]+) *$").matcher(list);
         return m.find()?m.group(1):"";
     }
+    static boolean receiverAudio(String power, String uid) {
+        // Match AudioFlinger's single-client WorkSource only. Never act on
+        // unrelated audio, a shared WorkSource or a partial UID match.
+        return uid.equals("10093") && Pattern.compile("(?m)^ *PARTIAL_WAKE_LOCK +'AudioMix'[^\\n]*"
+            +"\\(uid=1041 ws=WorkSource\\{"+uid+"\\}\\) *$").matcher(power).find();
+    }
     static boolean delivered;
     static void receiver(String snapshot) throws Exception {
-        if(!snapshot.contains(LOCK)) {log("boot lock absent");return;}
+        if(!snapshot.contains(LOCK) && !snapshot.contains("AudioMix")) {log("boot lock absent");return;}
         String uid=findUid(run(CMD,"package","list","packages","-U","--user","0",APP));
-        if(!held(snapshot,uid)) {log("lock owner mismatch");return;}
+        if(!"10093".equals(uid) || (!held(snapshot,uid) && !receiverAudio(snapshot,uid))) {log("lock owner mismatch");return;}
         String now=power();
-        if(!asleep(now)||!held(now,uid))return;
+        if(!asleep(now))return;
+        if(receiverAudio(snapshot,uid) && receiverAudio(now,uid)) {
+            // Let the receiver tear down its own projection and Wi-Fi session.
+            // No adapter toggles, global broadcasts or force-stop.
+            String r=run(CMD,"activity","broadcast","--user","0","--receiver-registered-only",
+                "--receiver-foreground","-p",APP,"-a","xy.android.acc.off");
+            log("late audio OFF completed="+r.contains("Broadcast completed"));
+            now=power();
+        }
+        if(delivered || !asleep(now) || !held(now,uid))return;
         // The registered receiver releases W in SCREEN_OFF, not in xy.android.acc.off.
         // Never start a stopped app, send globally or send a synthetic power key.
         String result=run(CMD,"activity","broadcast","--user","0","--receiver-registered-only",
@@ -98,7 +113,7 @@ public final class R23Quiet {
         if(args.length!=1 || !("first".equals(args[0])||"retry".equals(args[0])||"bt-only".equals(args[0])))return;
         String s=power();
         if(!asleep(s)) {log("skip, not asleep");return;}
-        try {if(!"bt-only".equals(args[0]))receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
+        try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
         if(delivered)System.exit(23); // tell ACC parent to keep later checks Bluetooth-only
     }

@@ -35,7 +35,8 @@ echo resume >>events
     p=subprocess.Popen(['./adapter'],env=dict(os.environ,PATH=tmp+':'+os.environ['PATH']),stderr=subprocess.PIPE)
     try:
         assert b'gate open' in p.stderr.readline()
-        os.write(master,off)
+        os.write(master,off+request)
+        assert select.select([master],[],[],.45)[0] and os.read(master,128)==ack
         end=time.monotonic()+2.65
         while time.monotonic()<end:
             os.write(master,bytes.fromhex('5aa5031201ed'))

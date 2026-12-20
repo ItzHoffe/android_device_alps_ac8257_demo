@@ -90,8 +90,8 @@ public final class AccGps {
         boolean sent=false, quiet=false;
         try {
             // Permit first so slow framework startup cannot race the six-second parent timeout.
-            for (int i=0;i<20 && !asleep();i++) if (closed(250)) return;
-            for (int i=0;i<5 && !closed(0) && asleep();i++) {
+            for (int i=0;i<48 && !asleep();i++) if (closed(250)) return;
+            for (int i=0;i<7 && !closed(0) && asleep();i++) {
                 if (!sent) try {
                     location=ILocationManager.Stub.asInterface(ServiceManager.checkService("location"));
                     if (location!=null && !closed(0)) sent=command(location,token,true);
@@ -100,9 +100,9 @@ public final class AccGps {
                     if (radio==null) radio=new Radio();
                     quiet=radio.quiet();
                 } catch (Exception e) {log("BT quiet "+e.getClass().getName());}
-                log("R34 lease="+sent+" quiet="+quiet);
+                log("R40 lease="+sent+" quiet="+quiet);
                 if (sent && quiet) break;
-                if (i<4 && closed(1500*(i+1))) return;
+                if (i<6 && closed(Math.min(5000,1500*(i+1)))) return;
             }
             if (sent || quiet) lease.read();
         } finally {

@@ -30,3 +30,16 @@ with open('r40.cil','w') as f:
 (allow system_server yt40_project (fifo_file (getattr read write)))
 (allow bluetooth yt40_project (fd (use)))
 (allow bluetooth yt40_project (fifo_file (getattr write)))""",file=f)
+edit=P('edit.py')
+s=edit.read_text()
+anchor=" put(rel,P('media.jar').read_bytes())"
+assert s.count(anchor)==1
+edit.write_text(s.replace(anchor,anchor+"""
+ for rel,file,digest in [
+  ('system/bin/yt5760b_acc','yt5760b_acc','628a34df56dd7476918ae7da0549a68e15cc6fdfab931d4f824d82d895256050'),
+  ('system/framework/yt5760b-accgps.jar','gps.jar','512778c5d7c63c4b6ba7c2e742454cd879472d42e07a7d1b71c48448c38c31ee'),
+  ('system/framework/yt5760b-quiet.jar','quiet.jar','b6fda53b3c2241d3e620cb0c2a89266ee487892cda61ca3c2c246438cdc241de')]:
+  assert hashlib.sha256((root/rel).read_bytes()).hexdigest()==digest
+  put(rel,P(file).read_bytes())"""))
+p=P('build.sh')
+p.write_text(p.read_text().replace('bash audio.sh','bash sleep.sh |tee sleep.log\nbash audio.sh'))

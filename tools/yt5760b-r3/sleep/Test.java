@@ -8,6 +8,12 @@ public final class Test {
         assert !R23Quiet.asleep(p.replace("Asleep","Awake"));
         assert !R23Quiet.asleep(p.replace("false","true"));
         assert R23Quiet.findUid("package:org.librehu.headunit.test uid:10093").isEmpty();
+        String audio="  PARTIAL_WAKE_LOCK   'AudioMix' ACQ=-25s838ms (uid=1041 ws=WorkSource{10093})";
+        assert R23Quiet.receiverAudio(audio,uid);
+        assert !R23Quiet.receiverAudio(audio,"1009");
+        assert !R23Quiet.receiverAudio(audio.replace("10093","10093, 10094"),uid);
+        assert !R23Quiet.receiverAudio(audio.replace("10093","100930"),uid);
+        assert !R23Quiet.receiverAudio(audio.replace("AudioMix","AudioIn"),uid);
         int n=0;
         for(int i=10;i<=16;i++)for(int j=0;j<=3;j++)for(int k=0;k<4;k++)
             if(R23Quiet.canCancel(k%2==1,i,j,k>=2))n++;

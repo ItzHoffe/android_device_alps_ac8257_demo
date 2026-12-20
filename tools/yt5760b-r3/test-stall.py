@@ -35,15 +35,23 @@ echo resume >>events
     p=subprocess.Popen(['./adapter'],env=dict(os.environ,PATH=tmp+':'+os.environ['PATH']),stderr=subprocess.PIPE)
     try:
         assert b'gate open' in p.stderr.readline()
-        os.write(master,off)
+        os.write(master,off+request)
+        assert select.select([master],[],[],.45)[0] and os.read(master,128)==ack
         wait_for(lambda:os.path.exists('attempted'),3)
         os.write(master,on)
         time.sleep(.25)
-        os.write(master,off)
+        os.write(master,off+request)
+        assert select.select([master],[],[],.45)[0] and os.read(master,128)==ack
         time.sleep(2.5)
         assert events()==['pause'],events()
         os.write(master,on)
         wait_for(lambda:events()==['pause','resume'],1)
+        os.unlink('attempted')
+        os.write(master,off+request)
+        assert select.select([master],[],[],.45)[0] and os.read(master,128)==ack
+        wait_for(lambda:events()==['pause','resume','pause'],12)
+        os.write(master,on)
+        wait_for(lambda:events()==['pause','resume']*2,2)
         print('GPS recovered on next OFF after stalled pre-permit worker PASS')
     finally:
         p.terminate();p.wait();os.close(master);os.close(slave)
