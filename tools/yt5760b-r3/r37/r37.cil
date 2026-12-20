@@ -1,0 +1,9 @@
+; libsync's device fallback. The kernel supports just these two commands.
+(allow untrusted_app sw_sync_device (chr_file (open read write getattr ioctl)))
+(allowx untrusted_app sw_sync_device (ioctl chr_file (0x5700 0x5701)))
+; Match the R24 decoder's view of the existing vendor keyframe setting.
+(type vendor_yt37_keyframe_prop)
+(roletype object_r vendor_yt37_keyframe_prop)
+(typeattributeset property_type (vendor_yt37_keyframe_prop))
+(allow vendor_init vendor_yt37_keyframe_prop (property_service (set)))
+(allow mediacodec vendor_yt37_keyframe_prop (file (open getattr read map)))
