@@ -1,0 +1,3 @@
+; R34 OpenHeadunit RenderThread, proc_ged, ioctlcmd=0x6764.
+; GED_BRIDGE_COMMAND_GE_ALLOC accompanies the existing GE_GET and GE_SET.
+(allowx untrusted_app proc_ged (ioctl file (0x6764)))
