@@ -1,0 +1,3 @@
+; DHCP server uses SIOCSARP for unicast offers on the hotspot.
+(allow network_stack self (capability (net_admin)))
+(allowx network_stack self (ioctl udp_socket (0x8955)))
