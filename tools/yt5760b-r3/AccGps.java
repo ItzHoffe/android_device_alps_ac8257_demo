@@ -47,8 +47,13 @@ public final class AccGps {
         if (!sameOwner(location)) return false;
         String report=run("/system/bin/dumpsys","-t","2","location");
         if (!wanted(report,pause)) return false;
-        String mode=run("/system/bin/settings","--user","0","get","secure","location_mode");
-        return ("3".equals(mode)||"1".equals(mode)) && sameOwner(location);
+        Object service=proxy("android.location.ILocationManager",location);
+        return (Boolean)Class.forName("android.location.ILocationManager")
+            .getMethod("isLocationEnabledForUser",int.class).invoke(service,0) && sameOwner(location);
+    }
+    static Object proxy(String iface,Object token) throws Exception {
+        return Class.forName(iface+"$Stub").getMethod("asInterface",Class.forName("android.os.IBinder"))
+            .invoke(null,token);
     }
     static final class Gnss {
         final Class<?> parcel=Class.forName("android.os.HwParcel");
@@ -78,9 +83,10 @@ public final class AccGps {
         return true;
     }
     static boolean asleep() throws Exception {
-        String p=run("/system/bin/dumpsys","-t","2","power");
-        return java.util.regex.Pattern.compile("(?m)^ *mWakefulness=Asleep *$").matcher(p).find()
-            && !p.contains("mWakefulnessChanging=true");
+        Object token=Class.forName("android.os.ServiceManager").getMethod("getService",String.class)
+                .invoke(null,"power");
+        String iface="android.os.IPowerManager";
+        return token!=null && !(Boolean)Class.forName(iface).getMethod("isInteractive").invoke(proxy(iface,token));
     }
     static final class Radio {
         final Class<?> a=Class.forName("android.bluetooth.BluetoothAdapter");
@@ -129,6 +135,16 @@ public final class AccGps {
         }
         log("GNSS resume unsuccessful");
     }
+    static boolean closed(FileDescriptor fd,int timeout) throws Exception {
+        Class<?> poll=Class.forName("android.system.StructPollfd");
+        Object item=poll.getConstructor().newInstance();
+        poll.getField("fd").set(item,fd);
+        poll.getField("events").setShort(item,(short)1); // POLLIN, HUP/ERR implicit
+        Object list=java.lang.reflect.Array.newInstance(poll,1);
+        java.lang.reflect.Array.set(list,0,item);
+        return (Integer)Class.forName("android.system.Os").getMethod("poll",list.getClass(),int.class)
+            .invoke(null,list,timeout)>0;
+    }
     public static void main(String[] args) throws Exception {
         if (args.length!=1) return;
         if ("inspect".equals(args[0])) {
@@ -143,27 +159,36 @@ public final class AccGps {
             if (i>=5) return;
             Thread.sleep(300);
         }
-        System.out.print("R"); System.out.flush();
-        if (System.in.read()!=65) return;
+        // Use the original socket even if ART has redirected the Java streams.
+        FileOutputStream permit=new FileOutputStream(FileDescriptor.out);
+        permit.write(82); permit.flush();
+        FileInputStream lease=new FileInputStream(FileDescriptor.in);
+        if (lease.read()!=65) return;
+        log("R33 standby permit");
         Object location=null;
         Gnss g=null;
         Radio radio=null;
         boolean paused=false, quiet=false;
         try {
-            try {
-                location=owner();
-                if (requested(true,location)) {
-                    g=new Gnss();
-                    if (asleep() && sameOwner(location)) paused=g.call(STOP);
-                }
-                log("GNSS paused="+paused);
-            } catch(Exception e) {log("GNSS pause check "+e.getClass().getName());}
-            try {
-                radio=new Radio();
-                quiet=radio.quiet();
-                log("idle page scan paused="+quiet);
-            } catch(Exception e) {log("BT quiet check "+e.getClass().getName());}
-            if (paused || quiet) System.in.read();
+            // The first sample can race the receiver releasing its session.
+            // Poll the lease for EOF between attempts so a quick ON cancels retries.
+            for (int attempt=0;attempt<5 && asleep();attempt++) {
+                if (!paused) try {
+                    location=owner();
+                    if (requested(true,location)) {
+                        g=new Gnss();
+                        if (asleep() && sameOwner(location)) paused=g.call(STOP);
+                    }
+                } catch(Exception e) {log("GNSS check "+e.getClass().getName());}
+                if (!quiet) try {
+                    if (radio==null) radio=new Radio();
+                    quiet=radio.quiet();
+                } catch(Exception e) {log("BT check "+e.getClass().getName());}
+                log("R33 attempt="+attempt+" paused="+paused+" quiet="+quiet);
+                if (paused && quiet) break;
+                if (attempt<4 && closed(lease.getFD(),1500*(attempt+1))) return;
+            }
+            if (paused || quiet) lease.read();
         } finally {
             try {
                 if (quiet) radio.restore();
