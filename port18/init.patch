@@ -1,0 +1,13 @@
+diff --git a/rootdir/init.rc b/rootdir/init.rc
+index a9af0b0..fd18a38 100644
+--- a/rootdir/init.rc
++++ b/rootdir/init.rc
+@@ -7,7 +7,7 @@
+ import /init.environ.rc
+ import /system/etc/init/hw/init.usb.rc
+ import /init.${ro.hardware}.rc
+-import /vendor/etc/init/hw/init.${ro.hardware}.rc
++import /odm/yt5760b-init.ac8257.rc
+ import /system/etc/init/hw/init.usb.configfs.rc
+ import /system/etc/init/hw/init.${ro.zygote}.rc
+ 

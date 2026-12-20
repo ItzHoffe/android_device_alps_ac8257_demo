@@ -25,3 +25,13 @@ PRODUCT_AAPT_PREF_CONFIG := mdpi
 PRODUCT_CHARACTERISTICS := tablet
 
 PRODUCT_SYSTEM_DEFAULT_PROPERTIES += ro.sf.lcd_density=160
+
+# Android 11 upgrade on the fixed R44 partition map.
+PRODUCT_USE_DYNAMIC_PARTITIONS := false
+PRODUCT_SYSTEM_PROPERTIES += ro.hardware.vulkan=librehu ro.config.media_vol_steps=63 ro.config.media_vol_default=5
+YT18_PAYLOAD := device/xyauto/yt5760b/port18/payload
+ifeq ($(wildcard $(YT18_PAYLOAD)/system/bin/yt5760b_acc),)
+$(error Run port18/stage.py with the verified R44 system mount)
+endif
+PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,$(YT18_PAYLOAD)/odm,root/odm)
+PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,$(YT18_PAYLOAD)/system,system)

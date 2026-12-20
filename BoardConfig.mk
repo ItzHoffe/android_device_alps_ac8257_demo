@@ -42,3 +42,7 @@ BOARD_FLASH_BLOCK_SIZE := 131072
 
 # Android 10 audio policy manager uses the XML configuration.
 USE_XML_AUDIO_POLICY_CONF := 1
+
+# Preserve the tested boot and OrangeFox R2 partitions.
+TARGET_NO_RECOVERY := true
+BOARD_PLAT_PRIVATE_SEPOLICY_DIR += device/xyauto/yt5760b/port18/private

@@ -1,0 +1,2 @@
+(allow yt5760b_acc mygpio_device (chr_file (getattr open read ioctl)))
+(allowx yt5760b_acc mygpio_device (ioctl chr_file (0x5582)))
