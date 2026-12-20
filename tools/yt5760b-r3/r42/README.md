@@ -1,10 +1,19 @@
 # YT5760B R42 hotspot test
 
-Use only with OrangeFox R2 on the R41-HAL2 baseline with R37 boot. This candidate is offline only. Android can change ext4 metadata during use. Run check-app.ps1 from Android and the read-only recovery preflight before installation. If a hash changes, stop and compare with the baseline. Do not ignore a mismatch.
+Use only with OrangeFox R2 on the R41-HAL2 baseline with R37 boot. Android can change ext4 metadata during use. Set ANDROID_SERIAL for the target device and run check-app.ps1 from Android and the read-only recovery preflight before installation. If a hash changes, stop and compare with the baseline. Do not ignore a mismatch.
 
 The R41-HAL2 driver exposed ap0 while WifiNative requested wlan0 for AP mode. Hostapd failed with "nl80211: Could not configure driver mode". R42 modifies only the Wi-Fi chip HAL executable. It uses driver-owned ap0 exclusively for AP mode and fails cleanly if missing or occupied. It never requests deletion of that interface. Station, P2P, scan settings, firmware, supplicant, hostapd, system and SELinux policy are unchanged. Low-latency mode stays off.
 
 The installer verifies system and vendor and restricts writes to vendor. The full R25m rollback requires the R37-to-R21 boot rollback first and then the R42-to-R25m rollback in the same recovery session before rebooting. R25m is permissive. Check the current metadata before beginning rollback.
+
+## R42 hardware results
+
+OrangeFox R2 wrote one 16 MiB vendor range. Before writing, we verified the mount metadata and inode access-time differences from the packaged baseline and adjusted the temporary input checks and unchanged system digest. All 242 ranges passed. Vendor readback matched R42 and system, boot, recovery and vbmeta remained unchanged. Android booted with SELinux enforcing.
+
+- The Pixel could not see the hotspot on either attempt. Android selected `ap0` both times. The previous driver-mode error disappeared. The driver selected channel 1, but hostapd stopped at automatic channel selection offload. Android reported frequency -1, no carrier and zero associated clients. DHCP for hotspot clients remains untested.
+- The likely next fix is in the ACS result parser. MediaTek's `kalP2pIndicateAcsResult` emits primary and secondary frequencies (attributes 12 and 13). The Android 10 `driver_nl80211_event.c` handler requires channel numbers (attributes 1 and 2). Verify event delivery and conversion before changing the driver.
+- WPA3-Personal passed on an SAE-only network with IPv4 and validated internet. Scans detected WPA3 on 2.4 and 5 GHz.
+- Wireless Android Auto displayed a usable dashboard over 5 GHz Wi-Fi Direct. The MediaTek AVC hardware decoder stayed active through a nonempty background scan. This was a short test.
 
 ## Verification
 
