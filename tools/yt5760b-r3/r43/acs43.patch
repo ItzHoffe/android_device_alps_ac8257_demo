@@ -1,0 +1,80 @@
+--- a/external/wpa_supplicant_8/src/common/qca-vendor.h
++++ b/external/wpa_supplicant_8/src/common/qca-vendor.h
+@@ -1041,6 +1041,8 @@
+ 	QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG0_CENTER_CHANNEL,
+ 	QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG1_CENTER_CHANNEL,
+ 	QCA_WLAN_VENDOR_ATTR_ACS_FREQ_LIST,
++	QCA_WLAN_VENDOR_ATTR_ACS_PRIMARY_FREQUENCY = 12,
++	QCA_WLAN_VENDOR_ATTR_ACS_SECONDARY_FREQUENCY = 13,
+ 	/* keep last */
+ 	QCA_WLAN_VENDOR_ATTR_ACS_AFTER_LAST,
+ 	QCA_WLAN_VENDOR_ATTR_ACS_MAX =
+--- a/external/wpa_supplicant_8/src/drivers/driver_nl80211_event.c
++++ b/external/wpa_supplicant_8/src/drivers/driver_nl80211_event.c
+@@ -1708,30 +1708,57 @@
+ }
+ 
+ 
++/* gen4m returns MHz instead of the legacy channel attributes. */
++static int yt_acs_channel(struct nlattr *channel, struct nlattr *frequency,
++			  int secondary)
++{
++	u32 mhz;
++	u8 ch;
++
++	if (channel)
++		return nla_len(channel) == 1 ? nla_get_u8(channel) : -1;
++	if (!frequency || nla_len(frequency) != sizeof(mhz))
++		return -1;
++	mhz = nla_get_u32(frequency);
++	if (!mhz && secondary)
++		return 0;
++	if (!((mhz >= 2412 && mhz <= 2472 && (mhz - 2412) % 5 == 0) ||
++	      mhz == 2484 || (mhz >= 5170 && mhz <= 5905 && mhz % 5 == 0)))
++		return -1;
++	if (ieee80211_freq_to_chan(mhz, &ch) == NUM_HOSTAPD_MODES)
++		return -1;
++	return ch;
++}
++
++
+ static void qca_nl80211_acs_select_ch(struct wpa_driver_nl80211_data *drv,
+ 				   const u8 *data, size_t len)
+ {
+ 	struct nlattr *tb[QCA_WLAN_VENDOR_ATTR_ACS_MAX + 1];
+ 	union wpa_event_data event;
++	int pri, sec;
+ 
+ 	wpa_printf(MSG_DEBUG,
+ 		   "nl80211: ACS channel selection vendor event received");
+ 
+ 	if (nla_parse(tb, QCA_WLAN_VENDOR_ATTR_ACS_MAX,
+-		      (struct nlattr *) data, len, NULL) ||
+-	    !tb[QCA_WLAN_VENDOR_ATTR_ACS_PRIMARY_CHANNEL] ||
+-	    !tb[QCA_WLAN_VENDOR_ATTR_ACS_SECONDARY_CHANNEL])
++		      (struct nlattr *) data, len, NULL))
+ 		return;
+-
++	pri = yt_acs_channel(tb[QCA_WLAN_VENDOR_ATTR_ACS_PRIMARY_CHANNEL],
++			     tb[QCA_WLAN_VENDOR_ATTR_ACS_PRIMARY_FREQUENCY], 0);
++	sec = yt_acs_channel(tb[QCA_WLAN_VENDOR_ATTR_ACS_SECONDARY_CHANNEL],
++			     tb[QCA_WLAN_VENDOR_ATTR_ACS_SECONDARY_FREQUENCY], 1);
++	if (pri <= 0 || sec < 0) {
++		wpa_printf(MSG_WARNING, "YT5760B: invalid ACS result");
++		return;
++	}
+ 	os_memset(&event, 0, sizeof(event));
+-	event.acs_selected_channels.pri_channel =
+-		nla_get_u8(tb[QCA_WLAN_VENDOR_ATTR_ACS_PRIMARY_CHANNEL]);
+-	event.acs_selected_channels.sec_channel =
+-		nla_get_u8(tb[QCA_WLAN_VENDOR_ATTR_ACS_SECONDARY_CHANNEL]);
++	event.acs_selected_channels.pri_channel = pri;
++	event.acs_selected_channels.sec_channel = sec;
+ 	if (tb[QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG0_CENTER_CHANNEL])
+ 		event.acs_selected_channels.vht_seg0_center_ch =
+ 			nla_get_u8(tb[QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG0_CENTER_CHANNEL]);
+-	if (tb[QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG0_CENTER_CHANNEL])
++	if (tb[QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG1_CENTER_CHANNEL])
+ 		event.acs_selected_channels.vht_seg1_center_ch =
+ 			nla_get_u8(tb[QCA_WLAN_VENDOR_ATTR_ACS_VHT_SEG1_CENTER_CHANNEL]);
+ 	if (tb[QCA_WLAN_VENDOR_ATTR_ACS_CHWIDTH])
