@@ -1,0 +1,9 @@
+; Android 10 DhcpClient opens a raw AF_PACKET socket before DHCP.
+; The UDP receive socket binds DHCP client port 68.
+(allow network_stack self (capability (net_raw net_bind_service)))
+; Only the exact vendor codec compatibility switch receives this label.
+(type vendor_yt36_anw_prop)
+(roletype object_r vendor_yt36_anw_prop)
+(typeattributeset property_type (vendor_yt36_anw_prop))
+(allow vendor_init vendor_yt36_anw_prop (property_service (set)))
+(allow mediacodec vendor_yt36_anw_prop (file (getattr open read map)))
