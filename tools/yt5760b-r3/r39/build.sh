@@ -5,6 +5,7 @@ sha256sum -c R38.sha256
 mountpoint -q source || mount -o ro,noload,loop /mnt/d/yt5760b-lineage-build/sources.ext4 source
 trap 'for m in original ven sys source;do if mountpoint -q "$m";then umount "$m";fi;done' EXIT
 bash mount39.sh
+bash audio.sh
 cat ven/etc/selinux/vendor_property_contexts props39 >props
 bash policy.sh |tee policy.log
 umount sys ven
