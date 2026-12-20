@@ -1,6 +1,6 @@
-# R41-HAL for YT5760B
+# R41-HAL2 for YT5760B
 
-This is a separate, cumulative OrangeFox R2 test candidate. It starts from R39 volume with the R37 boot image. Do not layer this ZIP over R40 or the first R41 candidate. Use check-app.ps1 from the output directory in Android first, then the read-only partition preflight in recovery. A mismatch means stop. The install changes system and vendor. For a full return to R25m from this candidate, apply the R37 to R21 boot rollback first and then the R41-HAL to R25m rollback in the same recovery session before rebooting. R25m returns to permissive SELinux.
+This is a separate, cumulative OrangeFox R2 test candidate. It starts from R39 volume with the R37 boot image. Do not layer this ZIP over R40 or the first R41 candidate. Use check-app.ps1 from the output directory in Android first, then the read-only partition preflight in recovery. A mismatch means stop. The install changes system and vendor. For a full return to R25m from this candidate, apply the R37 to R21 boot rollback first and then the R41-HAL2 to R25m rollback in the same recovery session before rebooting. R25m returns to permissive SELinux.
 
 ## What the versions mean
 
@@ -12,8 +12,14 @@ The driver feature list omits NAN (0x40), both RTT modes (0x80 and 0x100) and la
 
 ## Reproduce
 
-Use a fresh r41hal sibling of r41 with the original R41 staged R32.*img pair and R32.sha256 copied as R41.sha256. Copy meta.json, R25m.sha256, faster.py, mount39.sh, manifest.inc, check41.py and validate.sh from that workspace. Create empty source, sys, ven, original, upper, work and merged directories. Extract Ubuntu patchelf 0.18.0-1.4build1 in elf (deb SHA256 dd6cde91e0a77a73335a93a4ce41801f21dac36d2158539093c241e46e11b9fc). Run bash compile.sh once on a clean overlay, unmount merged, then run bash build-hal.sh with SIGNING_KEY supplied privately. The embedded RUNPATH limits the VNDK 29 dependencies to these services without relying on environment variables during a security transition. Run verify_local.py in the Windows output directory as for R41.
+Use a fresh r41hal2 sibling of r41 with the original R41 staged R32.*img pair and R32.sha256 copied as R41.sha256. Copy meta.json, R25m.sha256, faster.py, mount39.sh, manifest.inc, check41.py and validate.sh from that workspace. Create empty source, sys, ven, original, upper, work and merged directories. Extract Ubuntu patchelf 0.18.0-1.4build1 in elf (deb SHA256 dd6cde91e0a77a73335a93a4ce41801f21dac36d2158539093c241e46e11b9fc). Run bash compile.sh once on a clean overlay, unmount merged, then run bash build-hal.sh with SIGNING_KEY supplied privately. The embedded RUNPATH limits the VNDK 29 dependencies to these services without relying on environment variables during a security transition. Run verify_local.py in the Windows output directory as for R41.
 
 ## On-unit checks still pending
 
 Check enforcing mode, service registration and linker errors. Test WPA2, WPA3-only, Enhanced Open and Easy Connect individually. Check hotspot start and stop, then Wi-Fi Direct projection with the Pixel during periodic scans and after ACC wake. Offline checks cannot verify radio operation.
+
+## Hardware results
+
+The first R41-HAL image stalled because the vendor linker could not load libcgrouprc.so. HAL2 packages a private copy for both architectures. WPA3-only association, IPv4, network validation, repeated scans and hardware-decoded wireless Android Auto worked on the test unit with SELinux enforcing. The hotspot failed when hostapd tried wlan0 instead of the available ap0. R42 targets that failure. Tests on HAL2 do not establish R42 compatibility.
+
+The R38 and R39 preflight scripts use ANDROID_SERIAL to select the target. Set that environment variable to the verified unit serial before running them.

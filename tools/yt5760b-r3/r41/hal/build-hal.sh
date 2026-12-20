@@ -18,7 +18,7 @@ host_init_verifier ven/etc/init/android.hardware.wifi@1.0-service-mediatek.rc
 host_init_verifier ven/etc/init/hostapd.android.rc
 bash validate.sh
 sha256sum R32.*img |tee R32.sha256
-sed s/R40/R41-HAL/g ../r40sleep/pack.py >pack.py
-sed s/R40/R41-HAL/g ../r40sleep/test32.py >test32.py
+sed s/R40/R41-HAL2/g ../r40sleep/pack.py >pack.py
+sed s/R40/R41-HAL2/g ../r40sleep/test32.py >test32.py
 sed -n '/^python3 -u pack.py/,$p' ../r40sleep/package.sh >package.sh
 bash -eo pipefail package.sh

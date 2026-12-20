@@ -79,7 +79,7 @@ for exe,rc,lib,arch,interface in [
   for soname in re.findall(r'NEEDED.*?\[(.*?)\]',read('-d',p)):
    q=next((x/soname for x in [s/'vndk-29',s/'vndk-sp-29',root/lib,s,s.parent/'apex/com.android.runtime.release'/lib/'bionic'] if (x/soname).exists()),None)
    assert q,(p,soname)
-   if q.parent.name.endswith('-29') and str(private/soname) not in added:extra(private/soname,routed(q))
+   if (q.parent.name.endswith('-29') or soname=='libcgrouprc.so') and str(private/soname) not in added:extra(private/soname,routed(q))
    walk(q)
  walk(build)
  assert interface in seen
