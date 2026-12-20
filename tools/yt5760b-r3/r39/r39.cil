@@ -1,0 +1,5 @@
+; Legacy read-only property probes in the factory mtk_agpsd binary.
+(type vendor_yt39_agps_probe_prop)
+(roletype object_r vendor_yt39_agps_probe_prop)
+(typeattributeset property_type (vendor_yt39_agps_probe_prop))
+(allow mtk_agpsd vendor_yt39_agps_probe_prop (file (open getattr read map)))

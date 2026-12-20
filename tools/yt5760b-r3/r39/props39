@@ -1,0 +1,3 @@
+
+ro.mtk_log_hide_gps u:object_r:vendor_yt39_agps_probe_prop:s0 exact bool
+ro.mtk_flight_mode_power_off_md u:object_r:vendor_yt39_agps_probe_prop:s0 exact bool
