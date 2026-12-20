@@ -1,0 +1,32 @@
+from pathlib import Path as P
+import re
+def copy(file,*subs):
+ s=P('../r39v/'+file).read_text()
+ for a,b in subs:
+  assert a in s,a
+  s=s.replace(a,b)
+ P(file).write_text(s)
+copy('build.sh',('R38.sha256','R39.sha256'),('../r38/','../r39v/'),('../r37/','../r39v/'),(' props39 >props',' >props'),('ac8257.rc;fi','ac8257.rc; source/out/host/linux-x86/bin/host_init_verifier sys/system/etc/init/yt5760b-media.rc;fi'))
+copy('package.sh',('prepare39','prepare40'),('../r38/','../r39v/'))
+copy('audio.sh',('Check.java','Check.java R40Projection.java ProjectionTest.java\njava -ea -cp classes ProjectionTest'),('classes/R22Audio*.class','classes/R22Audio*.class classes/R40Projection.class'))
+copy('policy.sh',('../r37/','../r39v/'),('r39.cil','r40.cil'))
+copy('edit.py',('/data/misc/gps','/data/gps_mnl'),('0770 gps system','0771 gps system'),('../r37/','../r39v/'),(",('vendor_property_contexts','props',None)",""))
+s=P('edit.py').read_text()
+s=s[:s.index(" rel='system/build.prop'")]+""" rel='system/etc/init/yt5760b-media.rc'
+ put(rel,(root/rel).read_bytes()+P('project.rc').read_bytes())
+ rel='system/framework/yt5760b-media.jar'
+"""+s[s.index(" put(rel,P('media.jar')"):]
+P('edit.py').write_text(s)
+s=P('../r39v/vendor.cil').read_text()
+with open('r40.cil','w') as f:
+ for l in s.splitlines():
+  if 'yt26_media' in l and not re.search('adau1701|audio_service|audioserver',l):
+   print(l.replace('yt26_media','yt40_project'),file=f)
+ for t in 'activity window bluetooth_manager wifip2p wifi power package'.split():
+  print(f'(allow yt40_project {t}_service (service_manager (find)))',file=f)
+ print("""(allow yt40_project system_file (file (execute execute_no_trans read open map getattr)))
+(allow yt40_project self (process (fork sigchld signal sigkill)))
+(allow system_server yt40_project (fd (use)))
+(allow system_server yt40_project (fifo_file (getattr read write)))
+(allow bluetooth yt40_project (fd (use)))
+(allow bluetooth yt40_project (fifo_file (getattr write)))""",file=f)

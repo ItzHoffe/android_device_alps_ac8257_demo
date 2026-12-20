@@ -1,0 +1,12 @@
+
+service yt40_project /system/bin/app_process64 /system/bin --nice-name=yt40_project R40Projection
+    class late_start
+    user shell
+    group shell
+    seclabel u:r:yt40_project:s0
+    setenv CLASSPATH /system/framework/yt5760b-media.jar
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start yt40_project
