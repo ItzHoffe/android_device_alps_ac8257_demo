@@ -115,6 +115,9 @@ public final class R23Quiet {
         if(!asleep(s)) {log("skip, not asleep");return;}
         try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
+        // Detect a live wireless group independently of audio and the startup lock.
+        try { if(R46Session.candidate()) System.exit(delivered?25:24); }
+        catch(Exception e){log("R46 group check failed "+e.getClass().getName());}
         if(delivered)System.exit(23); // tell ACC parent to keep later checks Bluetooth-only
     }
 }

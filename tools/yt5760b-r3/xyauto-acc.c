@@ -436,6 +436,8 @@ static void quiet_cancel(void)
     }
 }
 
+#include "projection.h"
+
 static void quiet_poll(int64_t now, bool allowed)
 {
     if (quiet.pid > 0) {
@@ -448,7 +450,13 @@ static void quiet_poll(int64_t now, bool allowed)
             }
             return;
         }
-        if (!quiet.cancelled && p == quiet.pid && WIFEXITED(status) && WEXITSTATUS(status) == 23) {
+        int result = allowed && !quiet.cancelled && p == quiet.pid && WIFEXITED(status)
+                   ? WEXITSTATUS(status) : -1;
+        if ((result == 24 || result == 25) && !session.waking && session.stops < 2 && !session.pid) {
+            session.stops++;
+            session_launch(false,now);
+        }
+        if (result == 23 || result == 25) {
             quiet.delivered = true;
             status = 0;
             ACC_LOG("yt5760b-acc: R23 late OFF delivered, suppress replay\n");
@@ -522,6 +530,7 @@ static void monitor_acc(int serial, int gpio)
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         if (resumed_offset > suspend_offset + 100) {
             quiet_cancel();
+            session_cancel();
             wake = (struct wake_exchange){0};
             if (state.sent && state.off && writable && framework_ready())
                 wake = (struct wake_exchange){.stage=WAIT_REASON,.start=now};
@@ -539,8 +548,10 @@ static void monitor_acc(int serial, int gpio)
                 app.limit = 0;
             ACC_LOG("yt5760b-acc: kernel resumed, waiting for MCU ON\n");
         }
-        if (wake.stage == WAIT_REASON)
+        if (wake.stage == WAIT_REASON) {
             check_wake_reason(&wake, now);
+            if (wake.stage == 1) session_on(now);
+        }
         // Never start sleep before handling buffered UART events.
         if (worker.pending != 223)
             dispatch(&worker, now);
@@ -549,6 +560,7 @@ static void monitor_acc(int serial, int gpio)
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
             drain = false;
+            session_poll(now);
             quiet_poll(now, state.off && state.sent && worker.asleep_requested);
             if (wake.stage && wake.stage != WAIT_REASON && !frame.used && !state.pending)
                 wake_poll(&wake, serial, now);
@@ -631,7 +643,10 @@ static void monitor_acc(int serial, int gpio)
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
-            if (event == ACC_OFF) wake.stage = 0;
+            if (event == ACC_OFF) {
+                wake.stage = 0;
+                if (!state.off) session_off();
+            }
             if (event == ACC_QUERY) {
                 if (wake.stage && !wake.answered && !wake.reply && now-wake.start < 9900)
                     wake.reply = now + 20;
@@ -643,6 +658,7 @@ static void monitor_acc(int serial, int gpio)
             }
             if (event == ACC_ON) {
                 quiet_cancel();
+                session_on(now);
                 wake_if_needed();
             }
             if (event == STANDBY_REQUEST)
@@ -677,6 +693,7 @@ int main(void)
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
                 quiet_cancel();
+                session_cancel();
                 gps_release();
                 /* A lost port invalidates any queued OFF command. */
                 if (app.off)
