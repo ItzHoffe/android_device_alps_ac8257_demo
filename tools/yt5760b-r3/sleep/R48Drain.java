@@ -98,6 +98,39 @@ public final class R48Drain {
         return ready(group,ms,events) && ms-stable>=2200;
     }
 
+    // The usual one-second radio check can time out during repeated RX.
+    // Avoid releasing the existing transition token in a late 100 ms BT hold.
+    // Never extend a deadline on an event. Parent still cancels on ACC ON.
+    static final long END_MS=13300;
+    private long[] tailLast;
+    private long tailClear=-1;
+    boolean tailReady(long ms, long[] ev) {
+        if (ms>=END_MS || ev==null) return true;
+        if (ev[3]!=0) tailClear=-1;
+        else if (tailClear<0 || !java.util.Arrays.equals(tailLast,ev)) tailClear=ms;
+        tailLast=ev;
+        return tailClear>=0 && ms-tailClear>=200;
+    }
+
+    private void finishRx(long start) throws InterruptedException {
+        if (last==null || stable<0) return;
+        long ms=(System.nanoTime()-start)/1000000L;
+        if (ms-stable<2200 || ms>=END_MS) return;
+        long initial=last[2];
+        long[] ev=sample();
+        if (ev==null || ((ev[3]&4)==0 && ev[2]==initial && (last[3]&4)==0)) return;
+        do {
+            ms=(System.nanoTime()-start)/1000000L;
+            if (tailReady(ms,ev)) {
+                R23Quiet.log("R55 RX end ms="+ms+" btDelta="+(ev==null?-1:ev[2]-initial)
+                        +" deadline="+(ms>=END_MS)+" active="+(ev==null?-1:ev[3]));
+                return;
+            }
+            Thread.sleep(Math.min(40,END_MS-ms));
+            ev=sample();
+        } while (true);
+    }
+
     void awaitIdle() throws Exception { awaitIdle(false); }
 
     void awaitIdle(boolean bridge) throws Exception {
@@ -120,7 +153,8 @@ public final class R48Drain {
             }
             Thread.sleep(200);
         }
-        R23Quiet.log("R51 timeout bridge="+bridge);
+        if (bridge && slept) finishRx(start);
+        R23Quiet.log("R55 timeout bridge="+bridge);
     }
 
     public static void main(String[] args) throws Exception {

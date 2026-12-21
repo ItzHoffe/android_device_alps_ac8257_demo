@@ -72,6 +72,27 @@ public final class SessionTest {
     assert !drain.bridgeReady(idle,4100,null);
     assert drain.bridgeReady(idle,6300,null);
     System.out.println("R52 PASS pre-sleep guard, radio overlap, short alarm interval, group return and fallback");
+    // R54 cycle 2 sampled bt_drv active for 124 ms at the last capture.
+    drain=new R48Drain();
+    long[] late={93,50226,3128,4};
+    long[] clear={93,50226,3128,0};
+    assert !drain.tailReady(12500,late);
+    assert !drain.tailReady(12620,clear);
+    assert !drain.tailReady(12819,clear);
+    assert drain.tailReady(12820,clear);
+    for(int k=0;k<3;k++){
+        drain=new R48Drain();
+        assert !drain.tailReady(12500,clear);
+        long[] next=clear.clone();next[k]++;
+        assert !drain.tailReady(12700,next);
+        next=next.clone();next[3]=1L<<k;
+        assert !drain.tailReady(12900,next);
+        assert !drain.tailReady(13100,clear);
+        assert !drain.tailReady(13299,clear);
+        assert drain.tailReady(13300,late);
+    }
+    assert new R48Drain().tailReady(12500,null);
+    System.out.println("R55 PASS late BT hold, 200 ms quiet, new radio events, missing counters and hard cap");
     String pair=" mWakefulness=Asleep\n  PARTIAL_WAKE_LOCK  'bluetooth_timer' ACQ=-1m7s260ms LONG (uid=1002 pid=1007)\n  PARTIAL_WAKE_LOCK  'AudioMix' ACQ=-1m5s14ms LONG (uid=1041 ws=WorkSource{1002})\n";
     assert R23Quiet.sinkBusy(pair);
     for(String bad:new String[]{pair.replace("Asleep","Awake"),pair.replace("1002","10093"),pair.replace("{1002}","{1002, 10093}"),pair.replace("bluetooth_timer","other"),pair+"'AudioIn'",pair+pair,pair+R23Quiet.LOCK,pair+"mWakefulnessChanging=true"})
