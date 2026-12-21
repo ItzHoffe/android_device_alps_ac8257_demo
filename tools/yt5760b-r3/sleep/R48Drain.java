@@ -142,8 +142,10 @@ public final class R48Drain {
         try {
             acquire("YT5760B:audio-transition");
             if (!R23Quiet.sinkBusy(R23Quiet.power())) return;
-            R23Quiet.run("/system/bin/input","keyevent","KEYCODE_MEDIA_PAUSE");
-            R23Quiet.log("R51 Bluetooth audio pause requested");
+            String result=R23Quiet.run("/system/bin/cmd","activity","broadcast","--user","0",
+                "--receiver-registered-only","--receiver-foreground","-p","com.android.bluetooth",
+                "-a","org.librehu.yt5760b.A2DP_IDLE");
+            R23Quiet.log("R53 sink dispatch completed="+result.contains("Broadcast completed"));
             if (token==null) return;
             long start=System.nanoTime();
             while (System.nanoTime()-start<2200000000L) {

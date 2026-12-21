@@ -110,7 +110,7 @@ public final class R23Quiet {
         }
     }
     // A boot with ACC still off can reconnect the Bluetooth sink even
-    // without projection. Only consider Android's non-toggle pause once.
+    // without projection. Require fresh lock ownership and P2P teardown on every check.
     static boolean sinkBusy(String p) {
         if (!asleep(p) || p.contains(LOCK) || p.contains("'AudioIn'") ||
             p.contains("InCall") || p.contains("ProximitySensor=true")) return false;
@@ -125,7 +125,7 @@ public final class R23Quiet {
         if (!R48Drain.inactive(group)) return;
         Thread.sleep(350);
         if (!sinkBusy(power())) return;
-        // Android routes MEDIA_PAUSE to its current media session.
+        // Use the protected Bluetooth receiver, independent of media key routing.
         new R48Drain().pauseAndSettle();
     }
     public static void main(String[] args) throws Exception {
@@ -134,7 +134,7 @@ public final class R23Quiet {
         if(!asleep(s)) {log("skip, not asleep");return;}
         try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
         if(args.length==2 && "audio-check".equals(args[1]) && !"first".equals(args[0])) {
-            try {pauseSink(s);} catch(Exception e){log("R51 pause unavailable "+e.getClass().getName());}
+            try {pauseSink(s);} catch(Exception e){log("R53 pause unavailable "+e.getClass().getName());}
         }
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
         // Detect a live wireless group independently of audio and the startup lock.

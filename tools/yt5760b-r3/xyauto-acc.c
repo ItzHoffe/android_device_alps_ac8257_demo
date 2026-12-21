@@ -498,7 +498,7 @@ static void quiet_poll(int64_t now, bool allowed)
         acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
               quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"),
-              attempt == 2 ? "audio-check" : (char *)NULL, (char *)NULL);
+              attempt >= 2 ? "audio-check" : (char *)NULL, (char *)NULL);
         _exit(127);
     }
     if (quiet.pid > 0)

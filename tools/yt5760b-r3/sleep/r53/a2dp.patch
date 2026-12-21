@@ -1,0 +1,143 @@
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
+@@ -59,11 +59,13 @@
+         initNative();
+         sService = this;
+         mA2dpSinkStreamHandler = new A2dpSinkStreamHandler(this, this);
++        mA2dpSinkStreamHandler.registerAcc();
+         return true;
+     }
+ 
+     @Override
+     protected boolean stop() {
++        if (mA2dpSinkStreamHandler != null) mA2dpSinkStreamHandler.unregisterAcc();
+         for (A2dpSinkStateMachine stateMachine : mDeviceStateMap.values()) {
+             stateMachine.quitNow();
+         }
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
+@@ -19,6 +19,12 @@
+ import android.bluetooth.BluetoothDevice;
+ import android.bluetooth.BluetoothHeadsetClientCall;
+ import android.content.Context;
++import android.content.BroadcastReceiver;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.PowerManager;
++import android.os.SystemClock;
++import android.bluetooth.BluetoothProfile;
+ import android.content.pm.PackageManager;
+ import android.media.AudioAttributes;
+ import android.media.AudioFocusRequest;
+@@ -117,6 +123,97 @@
+         mAudioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+     }
+ 
++    // Only the ACC worker requests this, after confirming the Bluetooth lock pair.
++    private static final String ACC_IDLE = "org.librehu.yt5760b.A2DP_IDLE";
++    private BluetoothDevice pausedPeer, detachedPeer;
++    private long pauseAt;
++    private int retries;
++    private boolean registered;
++    private final Runnable reconnect = this::restoreAcc;
++    private final BroadcastReceiver accReceiver = new BroadcastReceiver() {
++        @Override public void onReceive(Context context, Intent intent) {
++            if (!registered) return;
++            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
++                if (!interactive()) return;
++                pausedPeer = null;
++                removeCallbacks(reconnect);
++                retries = 0;
++                restoreAcc();
++            } else if (ACC_IDLE.equals(intent.getAction())) {
++                idleAcc();
++            }
++        }
++    };
++
++    void registerAcc() {
++        IntentFilter filter = new IntentFilter(ACC_IDLE);
++        filter.addAction(Intent.ACTION_SCREEN_ON);
++        mContext.registerReceiver(accReceiver, filter, "android.permission.DEVICE_POWER", this);
++        registered = true;
++    }
++
++    void unregisterAcc() {
++        if (registered) mContext.unregisterReceiver(accReceiver);
++        registered = false;
++        removeCallbacks(reconnect);
++        pausedPeer = detachedPeer = null;
++    }
++
++    private boolean interactive() {
++        return mContext.getSystemService(PowerManager.class).isInteractive();
++    }
++
++    private void idleAcc() {
++        if (interactive() || mAudioManager.getMode() != AudioManager.MODE_NORMAL
++                || inCallFromStreamingDevice()) return;
++        List<BluetoothDevice> devices = mA2dpSinkService.getConnectedDevices();
++        if (devices.size() != 1) return;
++        BluetoothDevice peer = devices.get(0);
++        if (peer.getBondState() != BluetoothDevice.BOND_BONDED || interactive()) return;
++        boolean repeat = peer.equals(pausedPeer);
++        if (!repeat && mAudioFocus != AudioManager.AUDIOFOCUS_GAIN && !mStreamAvailable) return;
++        long now = SystemClock.elapsedRealtime();
++        if (repeat && now - pauseAt < 5000) return;
++        removeMessages(DELAYED_PAUSE);
++        mSentPause = false;
++        mStreamAvailable = false;
++        // Address the Bluetooth session even when projection owns media keys.
++        sendAvrcpPause();
++        abandonAudioFocus();
++        pausedPeer = peer;
++        pauseAt = now;
++        Log.i(TAG, "R53 ACC A2DP pause and focus release");
++        // A focus change alone only flushes the native queue. A persistent
++        // decoder alarm needs a transport stop. Do this at most once per OFF.
++        if (repeat && detachedPeer == null && !interactive()
++                && mAudioManager.getMode() == AudioManager.MODE_NORMAL
++                && !inCallFromStreamingDevice() && mA2dpSinkService.disconnect(peer)) {
++            detachedPeer = peer;
++            Log.i(TAG, "R53 ACC A2DP profile disconnect requested");
++        }
++    }
++
++    private void restoreAcc() {
++        BluetoothDevice peer = detachedPeer;
++        if (!registered || peer == null || !interactive()) return;
++        if (peer.getBondState() != BluetoothDevice.BOND_BONDED
++                || mA2dpSinkService.getPriority(peer) == BluetoothProfile.PRIORITY_OFF) {
++            detachedPeer = null;
++            return;
++        }
++        int state = mA2dpSinkService.getConnectionState(peer);
++        if (state == BluetoothProfile.STATE_DISCONNECTED
++                && mA2dpSinkService.getConnectedDevices().isEmpty() && interactive()
++                && mA2dpSinkService.connect(peer)) {
++            Log.i(TAG, "R53 ACC A2DP profile restore requested");
++            detachedPeer = null;
++            return;
++        }
++        // An immediate ON can outrun the asynchronous disconnect.
++        if (++retries <= 5) postDelayed(reconnect, 1000);
++        else detachedPeer = null;
++    }
++
+     void requestAudioFocus(boolean request) {
+         obtainMessage(REQUEST_FOCUS, request).sendToTarget();
+     }
+@@ -137,6 +234,13 @@
+             Log.d(TAG, " process message: " + message.what);
+             Log.d(TAG, " audioFocus =  " + mAudioFocus);
+         }
++        if (pausedPeer != null && !interactive()
++                && (message.what == SRC_STR_START || message.what == SRC_PLAY
++                    || message.what == SNK_PLAY || message.what == REQUEST_FOCUS
++                    || (message.what == AUDIO_FOCUS_CHANGE
++                        && (int) message.obj == AudioManager.AUDIOFOCUS_GAIN))) {
++            return;
++        }
+         switch (message.what) {
+             case SRC_STR_START:
+                 mStreamAvailable = true;

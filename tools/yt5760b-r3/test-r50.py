@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
   def calls():return pathlib.Path('calls').read_text().splitlines() if os.path.exists('calls') else []
   standby()
   time.sleep(20.8)
-  assert calls()==['/system/bin R23Quiet first','/system/bin R23Quiet retry audio-check','/system/bin R23Quiet retry'],calls()
-  print("PASS one audio-check per OFF on the second quiet invocation",calls())
+  assert calls()==['/system/bin R23Quiet first','/system/bin R23Quiet retry audio-check','/system/bin R23Quiet retry audio-check'],calls()
+  print("PASS bounded audio recheck after second quiet invocation",calls())
  finally:
   p.terminate();p.wait();os.close(m);os.close(s)
