@@ -1,0 +1,199 @@
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
+@@ -61,6 +61,7 @@
+     protected boolean start() {
+         synchronized (mStreamHandlerLock) {
+             mA2dpSinkStreamHandler = new A2dpSinkStreamHandler(this, this);
++            mA2dpSinkStreamHandler.registerAcc();
+         }
+         initNative();
+         setA2dpSinkService(this);
+@@ -77,6 +78,7 @@
+         mDeviceStateMap.clear();
+         synchronized (mStreamHandlerLock) {
+             if (mA2dpSinkStreamHandler != null) {
++                mA2dpSinkStreamHandler.unregisterAcc();
+                 mA2dpSinkStreamHandler.cleanup();
+                 mA2dpSinkStreamHandler = null;
+             }
+@@ -485,11 +487,11 @@
+                 return;
+             } else if (state == StackEvent.AUDIO_STATE_STARTED) {
+                 mA2dpSinkStreamHandler.obtainMessage(
+-                        A2dpSinkStreamHandler.SRC_STR_START).sendToTarget();
++                        A2dpSinkStreamHandler.SRC_STR_START, getDevice(address)).sendToTarget();
+             } else if (state == StackEvent.AUDIO_STATE_STOPPED
+                     || state == StackEvent.AUDIO_STATE_REMOTE_SUSPEND) {
+                 mA2dpSinkStreamHandler.obtainMessage(
+-                        A2dpSinkStreamHandler.SRC_STR_STOP).sendToTarget();
++                        A2dpSinkStreamHandler.SRC_STR_STOP, getDevice(address)).sendToTarget();
+             }
+         }
+     }
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
+@@ -17,6 +17,12 @@
+ package com.android.bluetooth.a2dpsink;
+ 
+ import android.bluetooth.BluetoothDevice;
++import android.bluetooth.BluetoothProfile;
++import android.content.BroadcastReceiver;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.PowerManager;
++import android.os.SystemClock;
+ import android.bluetooth.BluetoothHeadsetClientCall;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
+@@ -125,6 +131,134 @@
+         removeCallbacksAndMessages(null);
+     }
+ 
++    private static final String ACC_IDLE = "org.librehu.yt5760b.A2DP_IDLE";
++    private BluetoothDevice pausedPeer, detachedPeer;
++    // Transport state comes from native START/STOP, independent of focus and AVRCP.
++    private BluetoothDevice transportPeer;
++    private long pauseAt;
++    private boolean checked;
++    private final Runnable checkTransport = this::verifyTransport;
++
++    private void transportChanged(BluetoothDevice peer, boolean started) {
++        if (peer == null) return;
++        if (started) {
++            transportPeer = peer;
++            if (peer.equals(pausedPeer) && !interactive() && !checked
++                    && SystemClock.elapsedRealtime() - pauseAt < 30000) {
++                // A restart after a real STOP must not keep postponing this check.
++                if (!hasCallbacks(checkTransport)) postDelayed(checkTransport, 6000);
++            }
++        } else if (peer.equals(transportPeer)) {
++            transportPeer = null;
++            removeCallbacks(checkTransport);
++        }
++    }
++
++    private void verifyTransport() {
++        BluetoothDevice peer = pausedPeer;
++        if (!registered || checked || peer == null || !peer.equals(transportPeer)
++                || detachedPeer != null || interactive()) return;
++        long age = SystemClock.elapsedRealtime() - pauseAt;
++        if (age < 5000 || age > 36000) return;
++        checked = true;
++        List<BluetoothDevice> live = mA2dpSinkService.getConnectedDevices();
++        if (live.size() != 1 || !peer.equals(live.get(0))
++                || peer.getBondState() != BluetoothDevice.BOND_BONDED
++                || mAudioManager.getMode() != AudioManager.MODE_NORMAL
++                || inCallFromStreamingDevice() || interactive()) return;
++        if (mA2dpSinkService.disconnect(peer)) {
++            detachedPeer = peer;
++            Log.i(TAG, "R54 ACC persistent A2DP transport disconnect requested");
++        }
++    }
++
++    private int retries;
++    private boolean registered;
++    private final Runnable reconnect = this::restoreAcc;
++    private final BroadcastReceiver accReceiver = new BroadcastReceiver() {
++        @Override public void onReceive(Context context, Intent intent) {
++            if (!registered) return;
++            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
++                if (!interactive()) return;
++                removeCallbacks(checkTransport);
++                pausedPeer = null;
++                removeCallbacks(reconnect);
++                retries = 0;
++                restoreAcc();
++            } else if (ACC_IDLE.equals(intent.getAction())) {
++                idleAcc();
++            }
++        }
++    };
++
++    void registerAcc() {
++        IntentFilter filter = new IntentFilter(ACC_IDLE);
++        filter.addAction(Intent.ACTION_SCREEN_ON);
++        mContext.registerReceiver(accReceiver, filter, "android.permission.DEVICE_POWER", this);
++        registered = true;
++    }
++
++    void unregisterAcc() {
++        if (registered) mContext.unregisterReceiver(accReceiver);
++        registered = false;
++        removeCallbacks(reconnect);
++        removeCallbacks(checkTransport);
++        pausedPeer = detachedPeer = transportPeer = null;
++    }
++
++    private boolean interactive() {
++        return mContext.getSystemService(PowerManager.class).isInteractive();
++    }
++
++    private void idleAcc() {
++        if (interactive() || mAudioManager.getMode() != AudioManager.MODE_NORMAL
++                || inCallFromStreamingDevice()) return;
++        List<BluetoothDevice> devices = mA2dpSinkService.getConnectedDevices();
++        if (devices.size() != 1) return;
++        BluetoothDevice peer = devices.get(0);
++        if (peer.getBondState() != BluetoothDevice.BOND_BONDED || interactive()) return;
++        boolean repeat = peer.equals(pausedPeer);
++        if (!repeat && mAudioFocus != AudioManager.AUDIOFOCUS_GAIN && !mStreamAvailable) return;
++        long now = SystemClock.elapsedRealtime();
++        if (repeat) {
++            verifyTransport();
++            return;
++        }
++        if (pausedPeer != null || detachedPeer != null) return;
++        removeMessages(DELAYED_PAUSE);
++        mSentPause = false;
++        mStreamAvailable = false;
++        // Address the Bluetooth session even when projection owns media keys.
++        sendAvrcpPause();
++        abandonAudioFocus();
++        pausedPeer = peer;
++        pauseAt = now;
++        Log.i(TAG, "R54 ACC A2DP pause and focus release");
++        checked = false;
++        if (peer.equals(transportPeer)) postDelayed(checkTransport, 6000);
++    }
++
++    private void restoreAcc() {
++        BluetoothDevice peer = detachedPeer;
++        if (!registered || peer == null || !interactive()) return;
++        if (peer.getBondState() != BluetoothDevice.BOND_BONDED
++                || mA2dpSinkService.getConnectionPolicy(peer) == BluetoothProfile.CONNECTION_POLICY_FORBIDDEN) {
++            detachedPeer = null;
++            return;
++        }
++        int state = mA2dpSinkService.getConnectionState(peer);
++        if (state == BluetoothProfile.STATE_DISCONNECTED
++                && mA2dpSinkService.getConnectedDevices().isEmpty() && interactive()
++                && mA2dpSinkService.connect(peer)) {
++            Log.i(TAG, "R54 ACC A2DP profile restore requested");
++            detachedPeer = null;
++            return;
++        }
++        // An immediate ON can outrun the asynchronous disconnect.
++        if (++retries <= 5) postDelayed(reconnect, 1000);
++        else detachedPeer = null;
++    }
++
+     void requestAudioFocus(boolean request) {
+         obtainMessage(REQUEST_FOCUS, request).sendToTarget();
+     }
+@@ -144,6 +278,16 @@
+         if (DBG) {
+             Log.d(TAG, " process message: " + message.what);
+             Log.d(TAG, " audioFocus =  " + mAudioFocus);
++        }
++        if (message.what == SRC_STR_START || message.what == SRC_STR_STOP) {
++            transportChanged((BluetoothDevice) message.obj, message.what == SRC_STR_START);
++        }
++        if (pausedPeer != null && !interactive()
++                && (message.what == SRC_STR_START || message.what == SRC_PLAY
++                    || message.what == SNK_PLAY || message.what == REQUEST_FOCUS
++                    || (message.what == AUDIO_FOCUS_CHANGE
++                        && (int) message.obj == AudioManager.AUDIOFOCUS_GAIN))) {
++            return;
+         }
+         switch (message.what) {
+             case SRC_STR_START:

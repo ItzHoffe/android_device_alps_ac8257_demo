@@ -34,6 +34,13 @@
 #define ACC_LOG(...) fprintf(stderr, __VA_ARGS__)
 #endif
 
+/* Only call in forked JVM children. Never change the daemon environment. */
+static void acc_java_env(void)
+{
+    if (setenv("YT5760B_ACC_JVM", "1", 1))
+        _exit(127);
+}
+
 static bool framework_ready(void)
 {
 #ifdef __ANDROID__
@@ -77,6 +84,7 @@ static void dispatch(struct power_worker *w, int64_t now)
     w->pid = fork();
     if (!w->pid) {
         close(STDERR_FILENO);
+        acc_java_env();
         execl("/system/bin/input", "input", "keyevent", action, (char *)NULL);
         _exit(127);
     }
@@ -311,6 +319,7 @@ static void gps_poll(int64_t now)
         close(pair[1]);
         if (setenv("CLASSPATH","/system/framework/yt5760b-accgps.jar",1))
             _exit(126);
+        acc_java_env();
         execl("/system/bin/app_process","app_process","/system/bin","AccGps","acc",(char *)NULL);
         _exit(127);
     }
@@ -335,6 +344,9 @@ struct wake_exchange {
 
 enum { WAIT_REASON = 4 };
 /* The kernel emits one complete line per leaf IRQ, in any position. */
+// SPM alone is a controller report, not evidence that ACC turned on.
+// Keep mixed/unknown records on the existing fail-open path.
+enum { BACKGROUND_WAKE = 2 };
 static int pmic_resume(void)
 {
     char reason[4097];
@@ -343,12 +355,16 @@ static int pmic_resume(void)
     ssize_t n = read(fd, reason, sizeof(reason)-1);
     close(fd);
     if (n <= 0) return -1;
+    if (n == (ssize_t)sizeof(reason)-1 || reason[n-1] != '\n' || memchr(reason,0,n)) return -1;
     reason[n] = 0;
+    bool background = true;
     for (char *line = reason, *end; (end = strchr(line, '\n')); line = end + 1) {
         *end = 0;
         if (!strcmp(line, "164 pmic-eint")) return 1;
+        if (strcmp(line, "18 SPM") && strcmp(line, "199 CCIF_AP_DATA") &&
+            strcmp(line, "208 CCIF0_AP")) background = false;
     }
-    return 0;
+    return background ? BACKGROUND_WAKE : 0;
 }
 
 static int power_down(const char *path)
@@ -370,7 +386,7 @@ static void check_wake_reason(struct wake_exchange *w, int64_t now)
     /* Only retry an empty/unreadable record. Never send on a timeout. */
     int reason = now-w->start > 500 ? 0 : pmic_resume();
     if (reason < 0) return;
-    if (!reason || !framework_ready()) {
+    if (reason != 1 || !framework_ready()) {
         ACC_LOG("yt5760b-acc: no confirmed PMIC wake, skip MCU TX\n");
         w->stage = 0;
         return;
@@ -436,6 +452,8 @@ static void quiet_cancel(void)
     }
 }
 
+#include "projection.h"
+
 static void quiet_poll(int64_t now, bool allowed)
 {
     if (quiet.pid > 0) {
@@ -448,7 +466,13 @@ static void quiet_poll(int64_t now, bool allowed)
             }
             return;
         }
-        if (!quiet.cancelled && p == quiet.pid && WIFEXITED(status) && WEXITSTATUS(status) == 23) {
+        int result = allowed && !quiet.cancelled && p == quiet.pid && WIFEXITED(status)
+                   ? WEXITSTATUS(status) : -1;
+        if ((result == 24 || result == 25) && !session.waking && session.stops < 2 && !session.pid) {
+            session.stops++;
+            session_launch(false,now);
+        }
+        if (result == 23 || result == 25) {
             quiet.delivered = true;
             status = 0;
             ACC_LOG("yt5760b-acc: R23 late OFF delivered, suppress replay\n");
@@ -471,8 +495,10 @@ static void quiet_poll(int64_t now, bool allowed)
     if (!quiet.pid) {
         if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
             _exit(126);
+        acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
-              quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"), (char *)NULL);
+              quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"),
+              attempt >= 2 ? "audio-check" : (char *)NULL, (char *)NULL);
         _exit(127);
     }
     if (quiet.pid > 0)
@@ -491,6 +517,7 @@ static void monitor_acc(int serial, int gpio)
     int flags = fcntl(serial, F_GETFL);
     bool writable = flags >= 0 && (flags & O_ACCMODE) == O_RDWR;
     struct wake_exchange wake = {0};
+    int64_t background_at = 0;
     int64_t sleep_at = 0;
     bool drain = false;
 
@@ -507,7 +534,8 @@ static void monitor_acc(int serial, int gpio)
             int64_t left = deadline - clock_ms(CLOCK_MONOTONIC);
             timeout = left <= 0 ? 0 : (left > 100 ? 100 : (int)left);
         }
-        if (wake.stage && timeout > 20) timeout = 20;
+        if (session.pid > 0 && timeout > 100) timeout = 100;
+        if ((background_at || wake.stage) && timeout > 20) timeout = 20;
         /* After a complete batch, poll once without waiting. Drain any queued
          * cancellation first, then run due work without needing a silent UART.
          * A partial packet still gets its normal interbyte timeout. */
@@ -519,28 +547,47 @@ static void monitor_acc(int serial, int gpio)
             break;
 
         int64_t now = clock_ms(CLOCK_MONOTONIC);
+        bridge_poll(now);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
-        if (resumed_offset > suspend_offset + 100) {
+        bool resumed = resumed_offset > suspend_offset + 100;
+        if (resumed) {
+            suspend_offset = resumed_offset;
+            frame.used = 0;
+            background_at = 0;
+        }
+        // Never block the serial loop. Recheck a controller-only wake for
+        // a delayed PMIC leaf. A validated ON frame wins at any time.
+        if ((resumed || background_at) && state.sent && state.off &&
+            worker.asleep_requested && pmic_resume() == BACKGROUND_WAKE) {
+            if (!background_at) background_at = now + 500;
+            if (now >= background_at) {
+                background_at = 0;
+                ACC_LOG("yt5760b-acc: R52 SPM/CCIF only, retaining standby\n");
+            }
+        } else if (resumed || background_at) {
+            background_at = 0;
+            bridge_cancel();
             quiet_cancel();
+            session_cancel();
             wake = (struct wake_exchange){0};
             if (state.sent && state.off && writable && framework_ready())
                 wake = (struct wake_exchange){.stage=WAIT_REASON,.start=now};
             gps_release();
             wake_if_needed();
             state = (struct standby){0};
-            frame.used = 0;
             /* A missed MCU ON frame must not strand the separate ACC gate. */
             if (!touch_on && !set_touch_gate(gpio, 1))
                 break;
             touch_on = true;
-            suspend_offset = resumed_offset;
             /* Suppress delayed OFF after resume. Only real ON notifies the app. */
             if (app.off)
                 app.limit = 0;
             ACC_LOG("yt5760b-acc: kernel resumed, waiting for MCU ON\n");
         }
-        if (wake.stage == WAIT_REASON)
+        if (wake.stage == WAIT_REASON) {
             check_wake_reason(&wake, now);
+            if (wake.stage == 1) session_on(now);
+        }
         // Never start sleep before handling buffered UART events.
         if (worker.pending != 223)
             dispatch(&worker, now);
@@ -549,6 +596,7 @@ static void monitor_acc(int serial, int gpio)
         // Drain queued ON events before authorizing a standby response.
         if (!ready) {
             drain = false;
+            session_poll(now);
             quiet_poll(now, state.off && state.sent && worker.asleep_requested);
             if (wake.stage && wake.stage != WAIT_REASON && !frame.used && !state.pending)
                 wake_poll(&wake, serial, now);
@@ -566,11 +614,17 @@ static void monitor_acc(int serial, int gpio)
             }
             if (worker.pending == 223 && now >= sleep_at && !frame.used) {
                 if (!state.off || now - sleep_at > 500 || !framework_ready()) {
+                    bridge_cancel();
                     gps_release();
                     wake_if_needed();
                 } else {
+                    if (bridge.fd >= 0) {
+                        sleep_at = now + 20;
+                        continue;
+                    }
                     dispatch(&worker, now);
                     if (worker.pending == 223) {
+                        bridge_cancel();
                         gps_release();
                         wake_if_needed(); // fork failed
                     }
@@ -607,6 +661,7 @@ static void monitor_acc(int serial, int gpio)
                 quiet.attempt = 0;
                 quiet.due = now + 2000;
                 // Allow TX to progress and a fast ON to cancel before Android sleeps.
+                bridge_start(now);
                 sleep_at = now + 40;
                 worker.pending = 223;
                 state.sent = true;
@@ -631,7 +686,11 @@ static void monitor_acc(int serial, int gpio)
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
-            if (event == ACC_OFF) wake.stage = 0;
+            if (event == ACC_OFF) {
+                background_at = 0;
+                wake.stage = 0;
+                if (!state.off) session_off();
+            }
             if (event == ACC_QUERY) {
                 if (wake.stage && !wake.answered && !wake.reply && now-wake.start < 9900)
                     wake.reply = now + 20;
@@ -642,7 +701,10 @@ static void monitor_acc(int serial, int gpio)
                 app_edge(event == ACC_OFF, now);
             }
             if (event == ACC_ON) {
+                background_at = 0;
+                bridge_cancel();
                 quiet_cancel();
+                session_on(now);
                 wake_if_needed();
             }
             if (event == STANDBY_REQUEST)
@@ -676,7 +738,9 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                bridge_cancel();
                 quiet_cancel();
+                session_cancel();
                 gps_release();
                 /* A lost port invalidates any queued OFF command. */
                 if (app.off)

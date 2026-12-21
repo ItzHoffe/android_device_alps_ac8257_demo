@@ -1,0 +1,22 @@
+cc_binary {
+    name: "yt5760b_acc",
+    srcs: ["xyauto-acc.c"],
+    compile_multilib: "64",
+    shared_libs: ["liblog"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    init_rc: ["r47/yt5760b-acc.rc"],
+}
+
+java_library {
+    name: "yt5760b-quiet",
+    srcs: [
+        "sleep/R23Quiet.java",
+        "sleep/R46Session.java",
+        "sleep/R48Drain.java",
+    ],
+    installable: true,
+    sdk_version: "30",
+    dex_preopt: {
+        enabled: false,
+    },
+}

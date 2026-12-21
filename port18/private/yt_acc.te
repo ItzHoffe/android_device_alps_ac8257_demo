@@ -2,3 +2,4 @@ type yt5760b_acc, domain, coredomain;
 type yt5760b_acc_exec, system_file_type, exec_type, file_type;
 init_daemon_domain(yt5760b_acc)
 allow yt5760b_acc kmsg_debug_device:chr_file write;
+allow yt5760b_acc wifip2p_service:service_manager find;

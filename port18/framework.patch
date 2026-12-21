@@ -1,0 +1,121 @@
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -280,6 +280,23 @@
+     private DreamManagerInternal mDreamManager;
+     private LogicalLight mAttentionLight;
+     private LogicalLight mButtonsLight;
++    private static final boolean YT_BEZEL =
++            "yt5760b".equals(SystemProperties.get("ro.product.system.device"));
++
++    private boolean bezelFollowsDisplay() {
++        return YT_BEZEL && mButtonTimeout == 0 && !mButtonLightOnKeypressOnly;
++    }
++
++    private static float bezelLevel(boolean awake, int policy, boolean proximity,
++            float override, float brightness) {
++        if (!awake || proximity || (policy != DisplayPowerRequest.POLICY_BRIGHT
++                && policy != DisplayPowerRequest.POLICY_DIM)) {
++            return PowerManager.BRIGHTNESS_OFF_FLOAT;
++        }
++        float level = isValidBrightness(override) ? override : brightness;
++        return isValidButtonOrKeyboardBrightness(level)
++                ? level : PowerManager.BRIGHTNESS_OFF_FLOAT;
++    }
+     private LogicalLight mKeyboardLight;
+ 
+     private int mButtonTimeout;
+@@ -1369,15 +1386,20 @@
+                 Settings.System.SCREEN_BRIGHTNESS_MODE,
+                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL, UserHandle.USER_CURRENT);
+ 
+-        mButtonTimeout = LineageSettings.Secure.getIntForUser(resolver,
+-                LineageSettings.Secure.BUTTON_BACKLIGHT_TIMEOUT,
+-                DEFAULT_BUTTON_ON_DURATION, UserHandle.USER_CURRENT);
++        boolean wasFollowingDisplay = bezelFollowsDisplay();
+         mButtonBrightness = LineageSettings.Secure.getFloatForUser(resolver,
+                 LineageSettings.Secure.BUTTON_BRIGHTNESS, mButtonBrightnessSettingDefault,
+                 UserHandle.USER_CURRENT);
+         mButtonLightOnKeypressOnly = LineageSettings.System.getIntForUser(resolver,
+                 LineageSettings.System.BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED,
+                 0, UserHandle.USER_CURRENT) == 1;
++        mButtonTimeout = LineageSettings.Secure.getIntForUser(resolver,
++                LineageSettings.Secure.BUTTON_BACKLIGHT_TIMEOUT,
++                YT_BEZEL && !mButtonLightOnKeypressOnly ? 0 : DEFAULT_BUTTON_ON_DURATION, UserHandle.USER_CURRENT);
++        if (wasFollowingDisplay && !bezelFollowsDisplay() && mButtonsLight != null) {
++            mButtonsLight.setBrightness(PowerManager.BRIGHTNESS_OFF_FLOAT);
++            mButtonOn = false;
++        }
+         mKeyboardBrightness = LineageSettings.Secure.getFloatForUser(resolver,
+                 LineageSettings.Secure.KEYBOARD_BRIGHTNESS, mKeyboardBrightnessSettingDefault,
+                 UserHandle.USER_CURRENT);
+@@ -2428,7 +2450,7 @@
+                     if (now < nextTimeout) {
+                         mUserActivitySummary = USER_ACTIVITY_SCREEN_BRIGHT;
+                         if (getWakefulnessLocked() == WAKEFULNESS_AWAKE) {
+-                            if (mButtonsLight != null) {
++                            if (mButtonsLight != null && !bezelFollowsDisplay()) {
+                                 float buttonBrightness = PowerManager.BRIGHTNESS_OFF_FLOAT;
+                                 if (!mForceNavbar) {
+                                     if (isValidBrightness(
+@@ -2490,7 +2512,7 @@
+                         if (now < nextTimeout) {
+                             mUserActivitySummary = USER_ACTIVITY_SCREEN_DIM;
+                             if (getWakefulnessLocked() == WAKEFULNESS_AWAKE) {
+-                                if (mButtonsLight != null) {
++                                if (mButtonsLight != null && !bezelFollowsDisplay()) {
+                                     mButtonsLight.setBrightness(PowerManager.BRIGHTNESS_OFF_FLOAT);
+                                     mButtonOn = false;
+                                 }
+@@ -3037,6 +3059,17 @@
+             }
+ 
+             mDisplayPowerRequest.policy = getDesiredScreenPolicyLocked();
++            if (mButtonsLight != null && bezelFollowsDisplay()) {
++                float level = bezelLevel(getWakefulnessLocked() == WAKEFULNESS_AWAKE,
++                        mDisplayPowerRequest.policy, mProximityPositive,
++                        mButtonBrightnessOverrideFromWindowManager, mButtonBrightness);
++                mButtonsLight.setBrightness(level);
++                mButtonOn = level > PowerManager.BRIGHTNESS_MIN;
++            } else if (YT_BEZEL && mButtonsLight != null
++                    && getWakefulnessLocked() != WAKEFULNESS_AWAKE) {
++                mButtonsLight.setBrightness(PowerManager.BRIGHTNESS_OFF_FLOAT);
++                mButtonOn = false;
++            }
+ 
+             // Determine appropriate screen brightness and auto-brightness adjustments.
+             final boolean autoBrightness;
+--- a/core/jni/AndroidRuntime.cpp
++++ b/core/jni/AndroidRuntime.cpp
+@@ -684,7 +684,9 @@
+                 /*default_value=*/ "");
+     }
+     const bool profile_boot_class_path = (profile_boot_class_path_flag == "true");
+-    if (profile_boot_class_path) {
++    // Only the ACC daemon marks its forked standalone JVMs. Never change zygote.
++    const bool ytAcc = !zygote && getuid() == 0 && getenv("YT5760B_ACC_JVM") != nullptr;
++    if (profile_boot_class_path && !ytAcc) {
+         addOption("-Xcompiler-option");
+         addOption("--count-hotness-in-compiled-code");
+         addOption("-Xps-profile-boot-class-path");
+@@ -811,7 +813,11 @@
+     /*
+      * JIT related options.
+      */
+-    parseRuntimeOption("dalvik.vm.usejit", usejitOptsBuf, "-Xusejit:");
++    if (ytAcc) {
++        addOption("-Xusejit:false");
++    } else {
++        parseRuntimeOption("dalvik.vm.usejit", usejitOptsBuf, "-Xusejit:");
++    }
+     parseRuntimeOption("dalvik.vm.jitmaxsize", jitmaxsizeOptsBuf, "-Xjitmaxsize:");
+     parseRuntimeOption("dalvik.vm.jitinitialsize", jitinitialsizeOptsBuf, "-Xjitinitialsize:");
+     parseRuntimeOption("dalvik.vm.jitthreshold", jitthresholdOptsBuf, "-Xjitthreshold:");
+@@ -819,7 +825,7 @@
+                        jitpthreadpriorityOptsBuf,
+                        "-Xjitpthreadpriority:");
+     property_get("dalvik.vm.usejitprofiles", useJitProfilesOptsBuf, "");
+-    if (strcmp(useJitProfilesOptsBuf, "true") == 0) {
++    if (!ytAcc && strcmp(useJitProfilesOptsBuf, "true") == 0) {
+         addOption("-Xjitsaveprofilinginfo");
+     }
+ 

@@ -34,4 +34,9 @@ ifeq ($(wildcard $(YT18_PAYLOAD)/system/bin/yt5760b_acc),)
 $(error Run port18/stage.py with the verified R44 system mount)
 endif
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,$(YT18_PAYLOAD)/odm,root/odm)
-PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*,$(YT18_PAYLOAD)/system,system)
+# Verify all R44 inputs but replace the old adapter, rc and quiet jar at build time.
+YT18_ACC := device/xyauto/yt5760b/tools/yt5760b-r3
+YT18_REPLACED := system/bin/yt5760b_acc system/etc/init/yt5760b-acc.rc system/framework/yt5760b-quiet.jar
+PRODUCT_COPY_FILES += $(filter-out $(addprefix %:,$(YT18_REPLACED)),$(call find-copy-subdir-files,*,$(YT18_PAYLOAD)/system,system))
+PRODUCT_PACKAGES += yt5760b_acc yt5760b-quiet
+PRODUCT_COPY_FILES += $(YT18_ACC)/r47/Vendor_2454_Product_6500_Version_0010.kl:system/usr/keylayout/Vendor_2454_Product_6500_Version_0010.kl

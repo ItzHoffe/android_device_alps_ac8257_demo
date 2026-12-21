@@ -1,0 +1,133 @@
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkService.java
+@@ -414,11 +414,11 @@
+     private void onAudioStateChanged(byte[] address, int state) {
+         if (state == StackEvent.AUDIO_STATE_STARTED) {
+             mA2dpSinkStreamHandler.obtainMessage(
+-                    A2dpSinkStreamHandler.SRC_STR_START).sendToTarget();
++                    A2dpSinkStreamHandler.SRC_STR_START, getDevice(address)).sendToTarget();
+         } else if (state == StackEvent.AUDIO_STATE_STOPPED
+                 || state == StackEvent.AUDIO_STATE_REMOTE_SUSPEND) {
+             mA2dpSinkStreamHandler.obtainMessage(
+-                    A2dpSinkStreamHandler.SRC_STR_STOP).sendToTarget();
++                    A2dpSinkStreamHandler.SRC_STR_STOP, getDevice(address)).sendToTarget();
+         }
+     }
+ 
+--- a/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
++++ b/src/com/android/bluetooth/a2dpsink/A2dpSinkStreamHandler.java
+@@ -126,7 +126,45 @@
+     // Only the ACC worker requests this, after confirming the Bluetooth lock pair.
+     private static final String ACC_IDLE = "org.librehu.yt5760b.A2DP_IDLE";
+     private BluetoothDevice pausedPeer, detachedPeer;
++    // Transport state comes from native START/STOP, independent of focus and AVRCP.
++    private BluetoothDevice transportPeer;
+     private long pauseAt;
++    private boolean checked;
++    private final Runnable checkTransport = this::verifyTransport;
++
++    private void transportChanged(BluetoothDevice peer, boolean started) {
++        if (peer == null) return;
++        if (started) {
++            transportPeer = peer;
++            if (peer.equals(pausedPeer) && !interactive() && !checked
++                    && SystemClock.elapsedRealtime() - pauseAt < 30000) {
++                // A restart after a real STOP must not keep postponing this check.
++                if (!hasCallbacks(checkTransport)) postDelayed(checkTransport, 6000);
++            }
++        } else if (peer.equals(transportPeer)) {
++            transportPeer = null;
++            removeCallbacks(checkTransport);
++        }
++    }
++
++    private void verifyTransport() {
++        BluetoothDevice peer = pausedPeer;
++        if (!registered || checked || peer == null || !peer.equals(transportPeer)
++                || detachedPeer != null || interactive()) return;
++        long age = SystemClock.elapsedRealtime() - pauseAt;
++        if (age < 5000 || age > 36000) return;
++        checked = true;
++        List<BluetoothDevice> live = mA2dpSinkService.getConnectedDevices();
++        if (live.size() != 1 || !peer.equals(live.get(0))
++                || peer.getBondState() != BluetoothDevice.BOND_BONDED
++                || mAudioManager.getMode() != AudioManager.MODE_NORMAL
++                || inCallFromStreamingDevice() || interactive()) return;
++        if (mA2dpSinkService.disconnect(peer)) {
++            detachedPeer = peer;
++            Log.i(TAG, "R54 ACC persistent A2DP transport disconnect requested");
++        }
++    }
++
+     private int retries;
+     private boolean registered;
+     private final Runnable reconnect = this::restoreAcc;
+@@ -135,6 +173,7 @@
+             if (!registered) return;
+             if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                 if (!interactive()) return;
++                removeCallbacks(checkTransport);
+                 pausedPeer = null;
+                 removeCallbacks(reconnect);
+                 retries = 0;
+@@ -156,7 +195,8 @@
+         if (registered) mContext.unregisterReceiver(accReceiver);
+         registered = false;
+         removeCallbacks(reconnect);
+-        pausedPeer = detachedPeer = null;
++        removeCallbacks(checkTransport);
++        pausedPeer = detachedPeer = transportPeer = null;
+     }
+ 
+     private boolean interactive() {
+@@ -173,7 +213,11 @@
+         boolean repeat = peer.equals(pausedPeer);
+         if (!repeat && mAudioFocus != AudioManager.AUDIOFOCUS_GAIN && !mStreamAvailable) return;
+         long now = SystemClock.elapsedRealtime();
+-        if (repeat && now - pauseAt < 5000) return;
++        if (repeat) {
++            verifyTransport();
++            return;
++        }
++        if (pausedPeer != null || detachedPeer != null) return;
+         removeMessages(DELAYED_PAUSE);
+         mSentPause = false;
+         mStreamAvailable = false;
+@@ -182,15 +226,9 @@
+         abandonAudioFocus();
+         pausedPeer = peer;
+         pauseAt = now;
+-        Log.i(TAG, "R53 ACC A2DP pause and focus release");
+-        // A focus change alone only flushes the native queue. A persistent
+-        // decoder alarm needs a transport stop. Do this at most once per OFF.
+-        if (repeat && detachedPeer == null && !interactive()
+-                && mAudioManager.getMode() == AudioManager.MODE_NORMAL
+-                && !inCallFromStreamingDevice() && mA2dpSinkService.disconnect(peer)) {
+-            detachedPeer = peer;
+-            Log.i(TAG, "R53 ACC A2DP profile disconnect requested");
+-        }
++        Log.i(TAG, "R54 ACC A2DP pause and focus release");
++        checked = false;
++        if (peer.equals(transportPeer)) postDelayed(checkTransport, 6000);
+     }
+ 
+     private void restoreAcc() {
+@@ -205,7 +243,7 @@
+         if (state == BluetoothProfile.STATE_DISCONNECTED
+                 && mA2dpSinkService.getConnectedDevices().isEmpty() && interactive()
+                 && mA2dpSinkService.connect(peer)) {
+-            Log.i(TAG, "R53 ACC A2DP profile restore requested");
++            Log.i(TAG, "R54 ACC A2DP profile restore requested");
+             detachedPeer = null;
+             return;
+         }
+@@ -234,6 +272,9 @@
+             Log.d(TAG, " process message: " + message.what);
+             Log.d(TAG, " audioFocus =  " + mAudioFocus);
+         }
++        if (message.what == SRC_STR_START || message.what == SRC_STR_STOP) {
++            transportChanged((BluetoothDevice) message.obj, message.what == SRC_STR_START);
++        }
+         if (pausedPeer != null && !interactive()
+                 && (message.what == SRC_STR_START || message.what == SRC_PLAY
+                     || message.what == SNK_PLAY || message.what == REQUEST_FOCUS

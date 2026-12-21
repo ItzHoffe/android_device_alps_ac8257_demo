@@ -1,0 +1,5 @@
+# MT6357 power events on the built-in mtk-kpd are ignition wake pulses.
+# Keep the separate Mtk_Extern_Touchscreen layout for bezel Power.
+key 114 VOLUME_DOWN
+key 115 VOLUME_UP
+key 116 WAKEUP
