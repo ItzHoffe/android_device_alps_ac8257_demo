@@ -34,6 +34,13 @@
 #define ACC_LOG(...) fprintf(stderr, __VA_ARGS__)
 #endif
 
+/* Only call in forked JVM children. Never change the daemon environment. */
+static void acc_java_env(void)
+{
+    if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
+        _exit(127);
+}
+
 static bool framework_ready(void)
 {
 #ifdef __ANDROID__
@@ -77,9 +84,7 @@ static void dispatch(struct power_worker *w, int64_t now)
     w->pid = fork();
     if (!w->pid) {
         close(STDERR_FILENO);
-        /* Private no-JIT runtime for short-lived ACC JVMs only. */
-        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
-            _exit(127);
+        acc_java_env();
         execl("/system/bin/input", "input", "keyevent", action, (char *)NULL);
         _exit(127);
     }
@@ -314,9 +319,7 @@ static void gps_poll(int64_t now)
         close(pair[1]);
         if (setenv("CLASSPATH","/system/framework/yt5760b-accgps.jar",1))
             _exit(126);
-        /* Private no-JIT runtime for short-lived ACC JVMs only. */
-        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
-            _exit(127);
+        acc_java_env();
         execl("/system/bin/app_process","app_process","/system/bin","AccGps","acc",(char *)NULL);
         _exit(127);
     }
@@ -485,9 +488,7 @@ static void quiet_poll(int64_t now, bool allowed)
     if (!quiet.pid) {
         if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
             _exit(126);
-        /* Private no-JIT runtime for short-lived ACC JVMs only. */
-        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
-            _exit(127);
+        acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
               quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"), (char *)NULL);
         _exit(127);
@@ -524,6 +525,7 @@ static void monitor_acc(int serial, int gpio)
             int64_t left = deadline - clock_ms(CLOCK_MONOTONIC);
             timeout = left <= 0 ? 0 : (left > 100 ? 100 : (int)left);
         }
+        if (session.pid > 0 && timeout > 100) timeout = 100;
         if (wake.stage && timeout > 20) timeout = 20;
         /* After a complete batch, poll once without waiting. Drain any queued
          * cancellation first, then run due work without needing a silent UART.

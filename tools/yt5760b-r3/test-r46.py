@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
  pathlib.Path('adapter.c').write_text(src)
  subprocess.run(['gcc','-Wall','-Werror','-I'+str(root),'adapter.c','-o','adapter'],check=True)
  pathlib.Path('quiet').write_text("""#!/bin/sh
+if [ "$LD_LIBRARY_PATH" != /system/lib64/yt5760b_acc ]; then exit 90; fi
 echo "$2 $3" >> calls
 case "$2 $3" in
  "R23Quiet first") exit 25;;

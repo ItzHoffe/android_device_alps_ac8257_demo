@@ -37,8 +37,20 @@ public final class R46Session {
         if(start) {
             if(!awake(R23Quiet.power()) || !active() || !awake(R23Quiet.power())) System.exit(3);
         } else if(!candidate()) System.exit(4);
-        String result=R23Quiet.run(command(start));
-        if(!result.contains("Starting service:") || result.contains("Error:")) System.exit(5);
-        R23Quiet.log(start?"R46 wireless rearm requested":"R46 wireless stop requested");
+        R48Drain drain=new R48Drain();
+        if (!start) drain.acquire();
+        int status=0;
+        try {
+            if (!start && !R23Quiet.asleep(R23Quiet.power())) return;
+            String result=R23Quiet.run(command(start));
+            if(!result.contains("Starting service:") || result.contains("Error:")) status=5;
+            else {
+                R23Quiet.log(start?"R48 wireless rearm requested":"R48 wireless stop requested");
+                if (!start) drain.awaitIdle();
+            }
+        } finally {
+            drain.close();
+        }
+        if (status!=0) System.exit(status);
     }
 }

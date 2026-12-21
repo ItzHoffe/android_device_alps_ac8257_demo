@@ -19,6 +19,18 @@ public final class SessionTest {
         assert argv[8].endsWith(start?"ACTION_START_WIRELESS":"ACTION_STOP_WIRELESS");
         assert argv[10].equals("settings_rearm") && argv[11].equals("true");
     }
+    R48Drain drain=new R48Drain();
+    String idle="curState=InactiveState\\n";
+    assert !drain.settled(s,0);
+    assert !drain.settled(idle,100);
+    assert !drain.settled(idle,849);
+    assert !drain.settled(s,850);
+    assert !drain.settled(idle,900);
+    assert !drain.settled("",1800);
+    assert !drain.settled(idle+"groupFormed: true",2000);
+    assert !drain.settled("curState=P2pDisabledState",2100);
+    assert drain.settled("curState=P2pDisabledState",2850);
+    System.out.println("R48 PASS drain gating, stale group, interrupted teardown and stable samples");
     System.out.println("R46 PASS service, user, P2P owner, screen state and explicit intents");
  }
 }

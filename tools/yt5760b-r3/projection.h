@@ -1,4 +1,4 @@
-/* One in-memory session per ignition cycle. Never hold a suspend blocker.
+/* One in-memory session per ignition cycle. The OFF child alone can briefly guard transport teardown.
  * Remember an in-flight STOP before the worker can reach system_server:
  * sleep or a rapid ACC edge can interrupt its reply. */
 static struct {
@@ -39,6 +39,7 @@ static void session_launch(bool start, int64_t now)
     if (pid == 0) {
         if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
             _exit(126);
+        acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R46Session",
               start ? "on" : "off",(char *)NULL);
         _exit(127);
