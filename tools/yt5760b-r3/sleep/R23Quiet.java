@@ -113,6 +113,13 @@ public final class R23Quiet {
         if(args.length!=1 || !("first".equals(args[0])||"retry".equals(args[0])||"bt-only".equals(args[0])))return;
         String s=power();
         if(!asleep(s)) {log("skip, not asleep");return;}
+        // Avoid releasing the receiver startup lock before the STOP worker
+        // has acquired its short teardown guard. Retry uses ordinary cleanup
+        // if the group disappears, the worker fails, or the guard is unavailable.
+        if ("first".equals(args[0]) && held(s,"10093")) {
+            try { if (R46Session.candidate()) System.exit(26); }
+            catch(Exception e) { log("R49 boot handoff unavailable"); }
+        }
         try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
         // Detect a live wireless group independently of audio and the startup lock.

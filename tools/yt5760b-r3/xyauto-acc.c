@@ -461,9 +461,9 @@ static void quiet_poll(int64_t now, bool allowed)
         }
         int result = allowed && !quiet.cancelled && p == quiet.pid && WIFEXITED(status)
                    ? WEXITSTATUS(status) : -1;
-        if ((result == 24 || result == 25) && !session.waking && session.stops < 2 && !session.pid) {
+        if ((result == 24 || result == 25 || result == 26) && !session.waking && session.stops < 2 && !session.pid) {
             session.stops++;
-            session_launch(false,now);
+            session_launch(false,now,result == 26);
         }
         if (result == 23 || result == 25) {
             quiet.delivered = true;
@@ -473,7 +473,7 @@ static void quiet_poll(int64_t now, bool allowed)
         quiet.pid = 0;
         ACC_LOG("yt5760b-acc: R23 sleep check status=%d\n", status);
     }
-    if (!allowed || !quiet.due || now < quiet.due || !framework_ready())
+    if (session.pid > 0 || !allowed || !quiet.due || now < quiet.due || !framework_ready())
         return;
     /* No further work if the CPU slept and the deadline went stale. */
     if (now > quiet.due + 2000) {

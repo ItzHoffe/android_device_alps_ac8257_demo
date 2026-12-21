@@ -33,7 +33,8 @@ public final class R46Session {
     public static void main(String[] args) throws Exception {
         if(args.length!=1) System.exit(2);
         boolean start="on".equals(args[0]);
-        if(!start && !"off".equals(args[0])) System.exit(2);
+        boolean boot="off-boot".equals(args[0]);
+        if(!start && !boot && !"off".equals(args[0])) System.exit(2);
         if(start) {
             if(!awake(R23Quiet.power()) || !active() || !awake(R23Quiet.power())) System.exit(3);
         } else if(!candidate()) System.exit(4);
@@ -46,6 +47,13 @@ public final class R46Session {
             if(!result.contains("Starting service:") || result.contains("Error:")) status=5;
             else {
                 R23Quiet.log(start?"R48 wireless rearm requested":"R48 wireless stop requested");
+                if (boot) {
+                    // The native parent cancels this group on ON or resume.
+                    String power=R23Quiet.power();
+                    if (R23Quiet.asleep(power) && R23Quiet.held(power,"10093"))
+                        R23Quiet.receiver(power);
+                    if (R23Quiet.delivered) status=23;
+                }
                 if (!start) drain.awaitIdle();
             }
         } finally {
