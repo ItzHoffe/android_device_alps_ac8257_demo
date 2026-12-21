@@ -38,3 +38,9 @@ are still required. The projection guard expects the R44 receiver package and
 UID 10093 on user 0. Check the actual UID and dumpsys formats before relying on
 automatic rearm. Test calls, rapid OFF/ON and two 158-second cycles with active
 projection. Compare boot ID, suspend counters and SELinux denials after each wake.
+
+The separate Android 10 runtime overlays for Bluetooth and Wi-Fi are not in
+the R44 payload. Android 11 preparation applies the receiver, hands-free client,
+AVRCP controller and focus settings directly to Bluetooth resources and enables
+config_wifi5ghzSupport in ServiceWifiResources. Verify the compiled APK values
+before packaging. The resource flag alone does not establish hardware support.

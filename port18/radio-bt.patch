@@ -1,0 +1,37 @@
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -13,10 +13,10 @@
+    limitations under the License.
+ -->
+ <resources>
+-    <bool name="profile_supported_a2dp">true</bool>
+-    <bool name="profile_supported_a2dp_sink">false</bool>
+-    <bool name="profile_supported_hs_hfp">true</bool>
+-    <bool name="profile_supported_hfpclient">false</bool>
++    <bool name="profile_supported_a2dp">false</bool>
++    <bool name="profile_supported_a2dp_sink">true</bool>
++    <bool name="profile_supported_hs_hfp">false</bool>
++    <bool name="profile_supported_hfpclient">true</bool>
+     <bool name="profile_supported_hid_host">true</bool>
+     <bool name="profile_supported_opp">true</bool>
+     <bool name="profile_supported_pan">true</bool>
+@@ -25,8 +25,8 @@
+     <bool name="pbap_include_photos_in_vcard">true</bool>
+     <bool name="pbap_use_profile_for_owner_vcard">true</bool>
+     <bool name="profile_supported_map">true</bool>
+-    <bool name="profile_supported_avrcp_target">true</bool>
+-    <bool name="profile_supported_avrcp_controller">false</bool>
++    <bool name="profile_supported_avrcp_target">false</bool>
++    <bool name="profile_supported_avrcp_controller">true</bool>
+     <bool name="profile_supported_sap">false</bool>
+     <bool name="profile_supported_pbapclient">false</bool>
+     <bool name="profile_supported_mapmce">false</bool>
+@@ -70,7 +70,7 @@
+     <!-- For A2DP sink ducking volume feature. -->
+     <integer name="a2dp_sink_duck_percent">25</integer>
+     <!-- If true, device requests audio focus and start avrcp updates on source start or play -->
+-    <bool name="a2dp_sink_automatically_request_audio_focus">false</bool>
++    <bool name="a2dp_sink_automatically_request_audio_focus">true</bool>
+ 
+     <!-- For enabling the AVRCP Controller Cover Artwork feature -->
+     <bool name="avrcp_controller_enable_cover_art">false</bool>
