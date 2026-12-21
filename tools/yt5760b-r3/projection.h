@@ -144,5 +144,5 @@ static void bridge_start(int64_t now)
     bridge.pid = pid;
     bridge.fd = pair[0];
     bridge.ready_by = now + 900;
-    bridge.stop_by = now + 10000;
+    bridge.stop_by = now + 14500;
 }

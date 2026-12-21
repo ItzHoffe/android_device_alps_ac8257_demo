@@ -45,12 +45,13 @@ public final class SessionTest {
         assert !drain.ready(idle,800,busy);
         assert !drain.ready(idle,900,ev);
         assert !drain.ready(idle,1199,ev);
-        assert drain.ready(idle,1200,ev);
+        assert !drain.ready(idle,1899,ev);
+        assert drain.ready(idle,1900,ev);
         long[] burst=ev.clone(); burst[i]++;
-        assert !drain.ready(idle,1210,burst);
-        assert !drain.ready(s,1510,burst);
-        assert !drain.ready(idle,1600,burst);
-        assert drain.ready(idle,2350,burst);
+        assert !drain.ready(idle,1910,burst);
+        assert !drain.ready(s,2010,burst);
+        assert !drain.ready(idle,2100,burst);
+        assert drain.ready(idle,3100,burst);
     }
     drain=new R48Drain();
     assert !drain.ready(idle,0,null);
@@ -62,11 +63,15 @@ public final class SessionTest {
     assert !drain.bridgeReady(idle,2300,new long[]{158,75970,9221,5});
     assert !drain.bridgeReady(idle,2400,ev);
     assert !drain.bridgeReady(idle,2699,ev);
-    assert drain.bridgeReady(idle,2700,ev);
-    assert !drain.bridgeReady(s,2800,ev);
-    assert !drain.bridgeReady(idle,3000,null);
-    assert drain.bridgeReady(idle,5200,null);
-    System.out.println("R51 PASS pre-sleep guard, radio overlap, short alarm interval, group return and fallback");
+    assert !drain.bridgeReady(idle,2700,ev);
+    long[] rx={158,75970,9222,0};
+    assert !drain.bridgeReady(idle,2900,rx);
+    assert !drain.bridgeReady(idle,3899,rx);
+    assert drain.bridgeReady(idle,3900,rx);
+    assert !drain.bridgeReady(s,4000,ev);
+    assert !drain.bridgeReady(idle,4100,null);
+    assert drain.bridgeReady(idle,6300,null);
+    System.out.println("R52 PASS pre-sleep guard, radio overlap, short alarm interval, group return and fallback");
     String pair=" mWakefulness=Asleep\n  PARTIAL_WAKE_LOCK  'bluetooth_timer' ACQ=-1m7s260ms LONG (uid=1002 pid=1007)\n  PARTIAL_WAKE_LOCK  'AudioMix' ACQ=-1m5s14ms LONG (uid=1041 ws=WorkSource{1002})\n";
     assert R23Quiet.sinkBusy(pair);
     for(String bad:new String[]{pair.replace("Asleep","Awake"),pair.replace("1002","10093"),pair.replace("{1002}","{1002, 10093}"),pair.replace("bluetooth_timer","other"),pair+"'AudioIn'",pair+pair,pair+R23Quiet.LOCK,pair+"mWakefulnessChanging=true"})

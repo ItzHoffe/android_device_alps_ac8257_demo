@@ -344,6 +344,9 @@ struct wake_exchange {
 
 enum { WAIT_REASON = 4 };
 /* The kernel emits one complete line per leaf IRQ, in any position. */
+// SPM alone is a controller report, not evidence that ACC turned on.
+// Keep mixed/unknown records on the existing fail-open path.
+enum { BACKGROUND_WAKE = 2 };
 static int pmic_resume(void)
 {
     char reason[4097];
@@ -352,12 +355,16 @@ static int pmic_resume(void)
     ssize_t n = read(fd, reason, sizeof(reason)-1);
     close(fd);
     if (n <= 0) return -1;
+    if (n == (ssize_t)sizeof(reason)-1 || reason[n-1] != '\n' || memchr(reason,0,n)) return -1;
     reason[n] = 0;
+    bool background = true;
     for (char *line = reason, *end; (end = strchr(line, '\n')); line = end + 1) {
         *end = 0;
         if (!strcmp(line, "164 pmic-eint")) return 1;
+        if (strcmp(line, "18 SPM") && strcmp(line, "199 CCIF_AP_DATA") &&
+            strcmp(line, "208 CCIF0_AP")) background = false;
     }
-    return 0;
+    return background ? BACKGROUND_WAKE : 0;
 }
 
 static int power_down(const char *path)
@@ -379,7 +386,7 @@ static void check_wake_reason(struct wake_exchange *w, int64_t now)
     /* Only retry an empty/unreadable record. Never send on a timeout. */
     int reason = now-w->start > 500 ? 0 : pmic_resume();
     if (reason < 0) return;
-    if (!reason || !framework_ready()) {
+    if (reason != 1 || !framework_ready()) {
         ACC_LOG("yt5760b-acc: no confirmed PMIC wake, skip MCU TX\n");
         w->stage = 0;
         return;
@@ -510,6 +517,7 @@ static void monitor_acc(int serial, int gpio)
     int flags = fcntl(serial, F_GETFL);
     bool writable = flags >= 0 && (flags & O_ACCMODE) == O_RDWR;
     struct wake_exchange wake = {0};
+    int64_t background_at = 0;
     int64_t sleep_at = 0;
     bool drain = false;
 
@@ -527,7 +535,7 @@ static void monitor_acc(int serial, int gpio)
             timeout = left <= 0 ? 0 : (left > 100 ? 100 : (int)left);
         }
         if (session.pid > 0 && timeout > 100) timeout = 100;
-        if (wake.stage && timeout > 20) timeout = 20;
+        if ((background_at || wake.stage) && timeout > 20) timeout = 20;
         /* After a complete batch, poll once without waiting. Drain any queued
          * cancellation first, then run due work without needing a silent UART.
          * A partial packet still gets its normal interbyte timeout. */
@@ -541,7 +549,23 @@ static void monitor_acc(int serial, int gpio)
         int64_t now = clock_ms(CLOCK_MONOTONIC);
         bridge_poll(now);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
-        if (resumed_offset > suspend_offset + 100) {
+        bool resumed = resumed_offset > suspend_offset + 100;
+        if (resumed) {
+            suspend_offset = resumed_offset;
+            frame.used = 0;
+            background_at = 0;
+        }
+        // Never block the serial loop. Recheck a controller-only wake for
+        // a delayed PMIC leaf. A validated ON frame wins at any time.
+        if ((resumed || background_at) && state.sent && state.off &&
+            worker.asleep_requested && pmic_resume() == BACKGROUND_WAKE) {
+            if (!background_at) background_at = now + 500;
+            if (now >= background_at) {
+                background_at = 0;
+                ACC_LOG("yt5760b-acc: R52 SPM/CCIF only, retaining standby\n");
+            }
+        } else if (resumed || background_at) {
+            background_at = 0;
             bridge_cancel();
             quiet_cancel();
             session_cancel();
@@ -551,12 +575,10 @@ static void monitor_acc(int serial, int gpio)
             gps_release();
             wake_if_needed();
             state = (struct standby){0};
-            frame.used = 0;
             /* A missed MCU ON frame must not strand the separate ACC gate. */
             if (!touch_on && !set_touch_gate(gpio, 1))
                 break;
             touch_on = true;
-            suspend_offset = resumed_offset;
             /* Suppress delayed OFF after resume. Only real ON notifies the app. */
             if (app.off)
                 app.limit = 0;
@@ -665,6 +687,7 @@ static void monitor_acc(int serial, int gpio)
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
             if (event == ACC_OFF) {
+                background_at = 0;
                 wake.stage = 0;
                 if (!state.off) session_off();
             }
@@ -678,6 +701,7 @@ static void monitor_acc(int serial, int gpio)
                 app_edge(event == ACC_OFF, now);
             }
             if (event == ACC_ON) {
+                background_at = 0;
                 bridge_cancel();
                 quiet_cancel();
                 session_on(now);

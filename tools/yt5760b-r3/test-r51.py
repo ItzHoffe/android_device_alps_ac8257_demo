@@ -15,7 +15,7 @@ echo $$ > pid
 test -e stall && sleep 4
 sleep .2
 printf R
-sleep 12
+sleep 18
 echo late > leak
 """)
  os.chmod('guard',0o755)
@@ -44,7 +44,7 @@ echo late > leak
   os.write(m,on);expect(p.stdout.fileno(),b'keyevent KEYCODE_WAKEUP\n',1);gone()
   pathlib.Path('stall').unlink()
   start();expect(p.stdout.fileno(),b'keyevent KEYCODE_SLEEP\n',1)
-  time.sleep(10.3);gone()
+  time.sleep(14.8);gone()
   assert not pathlib.Path('leak').exists()
   print('R51 PASS ACK, readiness before sleep, rapid reversal, startup timeout and hard cleanup')
  finally:

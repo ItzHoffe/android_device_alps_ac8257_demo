@@ -83,7 +83,7 @@ public final class R48Drain {
         if (events[3]!=0) clearSince=-1;
         else if (clearSince<0 || !java.util.Arrays.equals(last,events)) clearSince=ms;
         last=events;
-        return idle && clearSince>=0 && ms-clearSince>=300;
+        return idle && clearSince>=0 && ms-clearSince>=1000;
     }
 
     static long[] sample() {
@@ -104,7 +104,7 @@ public final class R48Drain {
         if (token==null) return;
         long start=System.nanoTime();
         boolean slept=false;
-        while (System.nanoTime()-start < (bridge?8200000000L:2400000000L)) {
+        while (System.nanoTime()-start < (bridge?12500000000L:2400000000L)) {
             if (!R23Quiet.asleep(R23Quiet.power())) {
                 if (!bridge || slept || System.nanoTime()-start>2000000000L) return;
                 Thread.sleep(100);
@@ -115,7 +115,7 @@ public final class R48Drain {
             long[] ev=sample();
             long ms=(System.nanoTime()-start)/1000000L;
             if (bridge ? bridgeReady(group,ms,ev) : ready(group,ms,ev)) {
-                R23Quiet.log("R51 idle bridge="+bridge+" ms="+ms+" counters="+(ev!=null));
+                R23Quiet.log("R52 idle bridge="+bridge+" ms="+ms+" counters="+(ev!=null));
                 return;
             }
             Thread.sleep(200);
