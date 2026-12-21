@@ -539,8 +539,10 @@ static void monitor_acc(int serial, int gpio)
             break;
 
         int64_t now = clock_ms(CLOCK_MONOTONIC);
+        bridge_poll(now);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         if (resumed_offset > suspend_offset + 100) {
+            bridge_cancel();
             quiet_cancel();
             session_cancel();
             wake = (struct wake_exchange){0};
@@ -590,11 +592,17 @@ static void monitor_acc(int serial, int gpio)
             }
             if (worker.pending == 223 && now >= sleep_at && !frame.used) {
                 if (!state.off || now - sleep_at > 500 || !framework_ready()) {
+                    bridge_cancel();
                     gps_release();
                     wake_if_needed();
                 } else {
+                    if (bridge.fd >= 0) {
+                        sleep_at = now + 20;
+                        continue;
+                    }
                     dispatch(&worker, now);
                     if (worker.pending == 223) {
+                        bridge_cancel();
                         gps_release();
                         wake_if_needed(); // fork failed
                     }
@@ -631,6 +639,7 @@ static void monitor_acc(int serial, int gpio)
                 quiet.attempt = 0;
                 quiet.due = now + 2000;
                 // Allow TX to progress and a fast ON to cancel before Android sleeps.
+                bridge_start(now);
                 sleep_at = now + 40;
                 worker.pending = 223;
                 state.sent = true;
@@ -669,6 +678,7 @@ static void monitor_acc(int serial, int gpio)
                 app_edge(event == ACC_OFF, now);
             }
             if (event == ACC_ON) {
+                bridge_cancel();
                 quiet_cancel();
                 session_on(now);
                 wake_if_needed();
@@ -704,6 +714,7 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                bridge_cancel();
                 quiet_cancel();
                 session_cancel();
                 gps_release();

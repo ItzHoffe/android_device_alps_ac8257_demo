@@ -55,6 +55,18 @@ public final class SessionTest {
     drain=new R48Drain();
     assert !drain.ready(idle,0,null);
     assert drain.ready(idle,750,null);
+    drain=new R48Drain();
+    assert !drain.bridgeReady(s,0,ev);
+    assert !drain.bridgeReady(idle,100,ev);
+    assert !drain.bridgeReady(idle,2299,ev);
+    assert !drain.bridgeReady(idle,2300,new long[]{158,75970,9221,5});
+    assert !drain.bridgeReady(idle,2400,ev);
+    assert !drain.bridgeReady(idle,2699,ev);
+    assert drain.bridgeReady(idle,2700,ev);
+    assert !drain.bridgeReady(s,2800,ev);
+    assert !drain.bridgeReady(idle,3000,null);
+    assert drain.bridgeReady(idle,5200,null);
+    System.out.println("R51 PASS pre-sleep guard, radio overlap, short alarm interval, group return and fallback");
     String pair=" mWakefulness=Asleep\n  PARTIAL_WAKE_LOCK  'bluetooth_timer' ACQ=-1m7s260ms LONG (uid=1002 pid=1007)\n  PARTIAL_WAKE_LOCK  'AudioMix' ACQ=-1m5s14ms LONG (uid=1041 ws=WorkSource{1002})\n";
     assert R23Quiet.sinkBusy(pair);
     for(String bad:new String[]{pair.replace("Asleep","Awake"),pair.replace("1002","10093"),pair.replace("{1002}","{1002, 10093}"),pair.replace("bluetooth_timer","other"),pair+"'AudioIn'",pair+pair,pair+R23Quiet.LOCK,pair+"mWakefulnessChanging=true"})

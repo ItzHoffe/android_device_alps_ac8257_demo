@@ -126,8 +126,7 @@ public final class R23Quiet {
         Thread.sleep(350);
         if (!sinkBusy(power())) return;
         // Android routes MEDIA_PAUSE to its current media session.
-        run("/system/bin/input","keyevent","KEYCODE_MEDIA_PAUSE");
-        log("R50 Bluetooth audio pause requested");
+        new R48Drain().pauseAndSettle();
     }
     public static void main(String[] args) throws Exception {
         if((args.length!=1 && args.length!=2) || !("first".equals(args[0])||"retry".equals(args[0])||"bt-only".equals(args[0])))return;
@@ -135,7 +134,7 @@ public final class R23Quiet {
         if(!asleep(s)) {log("skip, not asleep");return;}
         try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
         if(args.length==2 && "audio-check".equals(args[1]) && !"first".equals(args[0])) {
-            try {pauseSink(s);} catch(Exception e){log("R50 pause unavailable "+e.getClass().getName());}
+            try {pauseSink(s);} catch(Exception e){log("R51 pause unavailable "+e.getClass().getName());}
         }
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
         // Detect a live wireless group independently of audio and the startup lock.

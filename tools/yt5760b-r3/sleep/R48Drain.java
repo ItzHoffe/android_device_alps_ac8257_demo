@@ -4,16 +4,18 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.regex.Pattern;
 
-// Android 10. Run only inside the five-second, killable OFF worker.
+// Android 10. Bounded by the parent even if a service stalls.
 // The system power service releases this token on process death too.
-final class R48Drain {
+public final class R48Drain {
     private Object service, token;
     private Method release;
     private long stable = -1;
     private static final Pattern IDLE = Pattern.compile(
         "(?m)^\\s*curState=(?:InactiveState|P2pDisabledState)\\s*$");
 
-    void acquire() {
+    void acquire() { acquire("YT5760B:projection-drain"); }
+
+    private void acquire(String tag) {
         try {
             Class<?> binder=Class.forName("android.os.IBinder");
             Class<?> pm=Class.forName("android.os.IPowerManager");
@@ -25,7 +27,7 @@ final class R48Drain {
             Object key=Class.forName("android.os.Binder").getConstructor().newInstance();
             pm.getMethod("acquireWakeLock",binder,int.class,String.class,String.class,
                     Class.forName("android.os.WorkSource"),String.class)
-                .invoke(service,key,1,"YT5760B:projection-drain","android",null,null);
+                .invoke(service,key,1,tag,"android",null,null);
             token=key;
         } catch (Exception e) {
             R23Quiet.log("R48 guard unavailable "+e.getClass().getName());
@@ -84,23 +86,71 @@ final class R48Drain {
         return idle && clearSince>=0 && ms-clearSince>=300;
     }
 
-    void awaitIdle() throws Exception {
+    static long[] sample() {
+        try (BufferedReader in=new BufferedReader(new FileReader("/sys/kernel/debug/wakeup_sources"))) {
+            return counters(in);
+        } catch (IOException | SecurityException ignored) { return null; }
+    }
+
+    boolean bridgeReady(String group, long ms, long[] events) {
+        // Cover the short alarm window after teardown without changing any
+        // alarm or the RTC. A later source or a new group breaks stability.
+        return ready(group,ms,events) && ms-stable>=2200;
+    }
+
+    void awaitIdle() throws Exception { awaitIdle(false); }
+
+    void awaitIdle(boolean bridge) throws Exception {
         if (token==null) return;
         long start=System.nanoTime();
-        while (System.nanoTime()-start<2400000000L) {
-            if (!R23Quiet.asleep(R23Quiet.power())) return;
-            String report=R23Quiet.run("/system/bin/dumpsys","-t","1","wifip2p");
-            long[] ev=null;
-            try (BufferedReader in=new BufferedReader(new FileReader("/sys/kernel/debug/wakeup_sources"))) {
-                ev=counters(in);
-            } catch (IOException | SecurityException ignored) {}
-            if (ready(report,(System.nanoTime()-start)/1000000L,ev)) {
-                R23Quiet.log(ev==null?"R50 group idle, radio counters unavailable":"R50 group idle, timed sources clear");
+        boolean slept=false;
+        while (System.nanoTime()-start < (bridge?8200000000L:2400000000L)) {
+            if (!R23Quiet.asleep(R23Quiet.power())) {
+                if (!bridge || slept || System.nanoTime()-start>2000000000L) return;
+                Thread.sleep(100);
+                continue;
+            }
+            slept=true;
+            String group=R23Quiet.run("/system/bin/dumpsys","-t","1","wifip2p");
+            long[] ev=sample();
+            long ms=(System.nanoTime()-start)/1000000L;
+            if (bridge ? bridgeReady(group,ms,ev) : ready(group,ms,ev)) {
+                R23Quiet.log("R51 idle bridge="+bridge+" ms="+ms+" counters="+(ev!=null));
                 return;
             }
-            Thread.sleep(150);
+            Thread.sleep(200);
         }
-        R23Quiet.log("R50 projection drain timed out");
+        R23Quiet.log("R51 timeout bridge="+bridge);
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length!=1 || !"guard".equals(args[0])) return;
+        R48Drain d=new R48Drain();
+        try {
+            d.acquire("YT5760B:standby-transition");
+            if (d.token==null) return;
+            java.io.FileOutputStream ready=new java.io.FileOutputStream(java.io.FileDescriptor.out);
+            ready.write('R');
+            ready.flush();
+            d.awaitIdle(true);
+        } finally { d.close(); }
+    }
+
+    // Some OFF boots have no group but keep the Bluetooth sink playing.
+    // Delay autosuspend during the pause and imminent alarm processing.
+    void pauseAndSettle() throws Exception {
+        try {
+            acquire("YT5760B:audio-transition");
+            if (!R23Quiet.sinkBusy(R23Quiet.power())) return;
+            R23Quiet.run("/system/bin/input","keyevent","KEYCODE_MEDIA_PAUSE");
+            R23Quiet.log("R51 Bluetooth audio pause requested");
+            if (token==null) return;
+            long start=System.nanoTime();
+            while (System.nanoTime()-start<2200000000L) {
+                if (!R23Quiet.asleep(R23Quiet.power())) return;
+                Thread.sleep(250);
+            }
+        } finally { close(); }
     }
 
     void close() {

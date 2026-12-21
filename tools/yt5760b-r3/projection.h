@@ -76,3 +76,73 @@ static void session_poll(int64_t now)
     session.due = now + 3000;
     if (framework_ready()) session_launch(true,now);
 }
+
+/* Cover the gap between KEYCODE_SLEEP and the asynchronous R46 STOP.
+ * Do not block UART or touch the MCU acknowledgement. The socket only
+ * transmits readiness. Only the JVM owns a timed-by-parent Binder token. */
+static struct {
+    pid_t pid;
+    int fd;
+    int64_t ready_by, stop_by;
+} bridge = {.fd = -1};
+
+static void bridge_cancel(void)
+{
+    if (bridge.fd >= 0) close(bridge.fd);
+    bridge.fd = -1;
+    if (bridge.pid > 0 && kill(-bridge.pid, SIGKILL) < 0)
+        kill(bridge.pid, SIGKILL);
+}
+
+static void bridge_poll(int64_t now)
+{
+    if (bridge.pid <= 0) return;
+    int status;
+    pid_t done = waitpid(bridge.pid, &status, WNOHANG);
+    if (done > 0 || (done < 0 && errno == ECHILD)) {
+        bridge.pid = 0;
+        bridge_cancel();
+        return;
+    }
+    if (now >= bridge.stop_by || (bridge.fd >= 0 && now >= bridge.ready_by)) {
+        bridge_cancel();
+        return;
+    }
+    if (bridge.fd >= 0) {
+        char c;
+        ssize_t n = recv(bridge.fd, &c, 1, MSG_DONTWAIT);
+        if (n == 1 && c == 'R') {
+            close(bridge.fd);
+            bridge.fd = -1;
+            ACC_LOG("yt5760b-acc: R51 pre-sleep guard ready\n");
+        } else if (n >= 0 || (errno != EAGAIN && errno != EINTR)) {
+            bridge_cancel();
+        }
+    }
+}
+
+static void bridge_start(int64_t now)
+{
+    int pair[2];
+    bridge_poll(now);
+    if (bridge.pid > 0 || socketpair(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0, pair))
+        return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pair[0]);
+        if (setpgid(0,0) || dup2(pair[1],1)<0 ||
+            setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
+            _exit(126);
+        close(pair[1]);
+        acc_java_env();
+        execl("/system/bin/app_process64","app_process64","/system/bin","R48Drain","guard",(char *)NULL);
+        _exit(127);
+    }
+    close(pair[1]);
+    if (pid < 0) { close(pair[0]); return; }
+    setpgid(pid,pid);
+    bridge.pid = pid;
+    bridge.fd = pair[0];
+    bridge.ready_by = now + 900;
+    bridge.stop_by = now + 10000;
+}
