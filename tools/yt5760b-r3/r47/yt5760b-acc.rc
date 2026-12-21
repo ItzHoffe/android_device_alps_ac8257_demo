@@ -1,0 +1,5 @@
+service yt5760b_acc /system/bin/yt5760b_acc
+    class main
+    user root
+    group root
+    capabilities

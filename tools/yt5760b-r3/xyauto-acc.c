@@ -77,6 +77,9 @@ static void dispatch(struct power_worker *w, int64_t now)
     w->pid = fork();
     if (!w->pid) {
         close(STDERR_FILENO);
+        /* Private no-JIT runtime for short-lived ACC JVMs only. */
+        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
+            _exit(127);
         execl("/system/bin/input", "input", "keyevent", action, (char *)NULL);
         _exit(127);
     }
@@ -311,6 +314,9 @@ static void gps_poll(int64_t now)
         close(pair[1]);
         if (setenv("CLASSPATH","/system/framework/yt5760b-accgps.jar",1))
             _exit(126);
+        /* Private no-JIT runtime for short-lived ACC JVMs only. */
+        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
+            _exit(127);
         execl("/system/bin/app_process","app_process","/system/bin","AccGps","acc",(char *)NULL);
         _exit(127);
     }
@@ -479,6 +485,9 @@ static void quiet_poll(int64_t now, bool allowed)
     if (!quiet.pid) {
         if (setpgid(0,0) || setenv("CLASSPATH","/system/framework/yt5760b-quiet.jar",1))
             _exit(126);
+        /* Private no-JIT runtime for short-lived ACC JVMs only. */
+        if (setenv("LD_LIBRARY_PATH", "/system/lib64/yt5760b_acc", 1))
+            _exit(127);
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
               quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"), (char *)NULL);
         _exit(127);
