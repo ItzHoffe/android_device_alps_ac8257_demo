@@ -4,7 +4,7 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.regex.Pattern;
 
-// Android 10. Run only inside the seven-second, killable OFF worker.
+// Android 10. Run only inside the five-second, killable OFF worker.
 // The system power service releases this token on process death too.
 final class R48Drain {
     private Object service, token;
@@ -32,8 +32,12 @@ final class R48Drain {
         }
     }
 
+    static boolean inactive(String report) {
+        return IDLE.matcher(report).find() && !report.contains("groupFormed: true");
+    }
+
     boolean settled(String report, long ms) {
-        if (!IDLE.matcher(report).find() || report.contains("groupFormed: true")) {
+        if (!inactive(report)) {
             stable=-1;
             return false;
         }
@@ -44,48 +48,46 @@ final class R48Drain {
     // event_count changes on repeated events even while a timed source
     // remains active. Names contain spaces, so split on the kernel tabs.
     static long[] counters(BufferedReader in) throws IOException {
-        long[] events={-1,-1,-1};
+        // name, active_count, event_count, wakeup_count, expire_count,
+        // active_since (ms). Repeated tabs are alignment, not empty fields.
+        long[] events={-1,-1,-1,0};
         String line;
         while ((line=in.readLine())!=null) {
             String[] c=line.split("\\t+");
-            if (c.length<3) continue;
-            String name=c[0].trim();
-            int index=name.equals("WLAN Timer")?0:name.equals("WLAN timeout")?1:name.equals("bt_drv")?2:-1;
-            if (index<0) continue;
-            try { events[index]=Long.parseLong(c[2].trim()); }
-            catch (NumberFormatException e) { return null; }
+            String name=c.length==0?"":c[0].trim();
+            int i=name.equals("WLAN Timer")?0:name.equals("WLAN timeout")?1:name.equals("bt_drv")?2:-1;
+            if (i<0) continue;
+            if (c.length<6 || events[i]>=0) return null;
+            try {
+                events[i]=Long.parseLong(c[2].trim());
+                long active=Long.parseLong(c[5].trim());
+                if (active<0 || events[i]<0) return null;
+                if (active>0) events[3]|=1L<<i;
+            } catch (NumberFormatException e) { return null; }
         }
         for (long n:events) if(n<0) return null;
         return events;
     }
 
     private long[] last;
-    private long wifiSince, btSince;
-    private boolean btEvent;
-
+    private long clearSince=-1;
     boolean ready(String report,long ms,long[] events) {
         boolean idle=settled(report,ms);
         if (stable<0 || events==null) {
             last=null;
-            btEvent=false;
-            return idle; // retain R48 group checks when debugfs is unavailable
+            clearSince=-1;
+            return idle; // retain R48 fallback when the kernel table is unavailable
         }
-        if (last==null || events[0]!=last[0] || events[1]!=last[1]) wifiSince=ms;
-        if (last==null || events[2]!=last[2]) {
-            btSince=ms;
-            btEvent=last!=null;
-        }
+        if (events[3]!=0) clearSince=-1;
+        else if (clearSince<0 || !java.util.Arrays.equals(last,events)) clearSince=ms;
         last=events;
-        // Allow one observed ~2 s BT maintenance interval when there is no
-        // event. Release between bursts without suppressing any wake source.
-        return idle && ms-wifiSince>=450 && ms-btSince>=250
-                && (btEvent || ms-stable>=2300);
+        return idle && clearSince>=0 && ms-clearSince>=300;
     }
 
     void awaitIdle() throws Exception {
         if (token==null) return;
         long start=System.nanoTime();
-        while (System.nanoTime()-start<4000000000L) {
+        while (System.nanoTime()-start<2400000000L) {
             if (!R23Quiet.asleep(R23Quiet.power())) return;
             String report=R23Quiet.run("/system/bin/dumpsys","-t","1","wifip2p");
             long[] ev=null;
@@ -93,12 +95,12 @@ final class R48Drain {
                 ev=counters(in);
             } catch (IOException | SecurityException ignored) {}
             if (ready(report,(System.nanoTime()-start)/1000000L,ev)) {
-                R23Quiet.log(ev==null?"R49 group idle, radio counters unavailable":"R49 group and radios settled");
+                R23Quiet.log(ev==null?"R50 group idle, radio counters unavailable":"R50 group idle, timed sources clear");
                 return;
             }
             Thread.sleep(150);
         }
-        R23Quiet.log("R49 projection drain timed out");
+        R23Quiet.log("R50 projection drain timed out");
     }
 
     void close() {

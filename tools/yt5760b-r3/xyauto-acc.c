@@ -461,9 +461,9 @@ static void quiet_poll(int64_t now, bool allowed)
         }
         int result = allowed && !quiet.cancelled && p == quiet.pid && WIFEXITED(status)
                    ? WEXITSTATUS(status) : -1;
-        if ((result == 24 || result == 25 || result == 26) && !session.waking && session.stops < 2 && !session.pid) {
+        if ((result == 24 || result == 25) && !session.waking && session.stops < 2 && !session.pid) {
             session.stops++;
-            session_launch(false,now,result == 26);
+            session_launch(false,now);
         }
         if (result == 23 || result == 25) {
             quiet.delivered = true;
@@ -473,7 +473,7 @@ static void quiet_poll(int64_t now, bool allowed)
         quiet.pid = 0;
         ACC_LOG("yt5760b-acc: R23 sleep check status=%d\n", status);
     }
-    if (session.pid > 0 || !allowed || !quiet.due || now < quiet.due || !framework_ready())
+    if (!allowed || !quiet.due || now < quiet.due || !framework_ready())
         return;
     /* No further work if the CPU slept and the deadline went stale. */
     if (now > quiet.due + 2000) {
@@ -490,7 +490,8 @@ static void quiet_poll(int64_t now, bool allowed)
             _exit(126);
         acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R23Quiet",
-              quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"), (char *)NULL);
+              quiet.delivered ? "bt-only" : (attempt == 1 ? "first" : "retry"),
+              attempt == 2 ? "audio-check" : (char *)NULL, (char *)NULL);
         _exit(127);
     }
     if (quiet.pid > 0)

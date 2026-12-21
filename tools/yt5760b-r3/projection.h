@@ -32,7 +32,7 @@ static void session_on(int64_t now)
     session.due = now + 1500;
 }
 
-static void session_launch(bool start, int64_t now, bool defer_receiver)
+static void session_launch(bool start, int64_t now)
 {
     if (session.pid > 0) return;
     pid_t pid = fork();
@@ -41,14 +41,14 @@ static void session_launch(bool start, int64_t now, bool defer_receiver)
             _exit(126);
         acc_java_env();
         execl("/system/bin/app_process64","app_process64","/system/bin","R46Session",
-              start ? "on" : (defer_receiver ? "off-boot" : "off"),(char *)NULL);
+              start ? "on" : "off",(char *)NULL);
         _exit(127);
     }
     if (pid < 0) return;
     session.pid = pid;
     setpgid(pid,pid);
     session.cancelled = false;
-    session.deadline = now + (start ? 5000 : 7000);
+    session.deadline = now + 5000;
     if (!start) session.restore = true;
 }
 
@@ -64,7 +64,6 @@ static void session_poll(int64_t now)
         session.pid = 0;
         ACC_LOG("yt5760b-acc: R46 session worker status=%d cancelled=%d\n",status,session.cancelled);
         if (!session.cancelled && done > 0 && WIFEXITED(status)) {
-            if (!session.waking && WEXITSTATUS(status)==23) quiet.delivered = true;
             if (session.waking && WEXITSTATUS(status)==0)
                 session.restore = false;
             if (!session.waking && session.stops==1 && WEXITSTATUS(status)==4)
@@ -75,5 +74,5 @@ static void session_poll(int64_t now)
         return;
     session.tries++;
     session.due = now + 3000;
-    if (framework_ready()) session_launch(true,now,false);
+    if (framework_ready()) session_launch(true,now);
 }

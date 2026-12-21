@@ -30,28 +30,36 @@ public final class SessionTest {
     assert !drain.settled(idle+"groupFormed: true",2000);
     assert !drain.settled("curState=P2pDisabledState",2100);
     assert drain.settled("curState=P2pDisabledState",2850);
-    String counters="WLAN Timer  \t158\t\t158\t\t1\nWLAN timeout\t90\t\t75970\t\t68\nbt_drv      \t228\t\t9221\t\t16\n";
+    String counters="WLAN Timer  \t158\t\t158\t\t1\t0\t0\nWLAN timeout\t90\t\t75970\t\t68\t0\t0\nbt_drv      \t228\t\t9221\t\t16\t0\t0\n";
     long[] ev=R48Drain.counters(new java.io.BufferedReader(new java.io.StringReader(counters)));
-    assert java.util.Arrays.equals(ev,new long[]{158,75970,9221});
-    for (String bad:new String[]{"",counters.replace("9221","x"),counters.replace("WLAN timeout","WLAN")})
+    assert java.util.Arrays.equals(ev,new long[]{158,75970,9221,0});
+    for (String bad:new String[]{"",counters.replace("9221","x"),counters.replace("WLAN timeout","WLAN"),counters+counters,counters.replace("16\t0\t0","16")})
         assert R48Drain.counters(new java.io.BufferedReader(new java.io.StringReader(bad)))==null;
-    drain=new R48Drain();
-    assert !drain.ready(idle,0,ev);
-    assert !drain.ready(idle,800,ev);
-    assert !drain.ready(idle,1000,new long[]{159,75970,9221});
-    assert !drain.ready(idle,1200,new long[]{159,75971,9221});
-    long[] burst={159,75971,9222};
-    assert !drain.ready(idle,1500,burst);
-    assert !drain.ready(idle,1749,burst);
-    assert drain.ready(idle,1750,burst);
-    assert !drain.ready(s,1900,burst);
-    assert !drain.ready(idle,2000,burst);
-    assert !drain.ready(idle,4299,burst);
-    assert drain.ready(idle,4300,burst);
+    for (int i=0;i<3;i++) {
+        String[] lines=counters.split("\n");
+        lines[i]=lines[i].replace("\t0\t0","\t0\t512");
+        long[] busy=R48Drain.counters(new java.io.BufferedReader(new java.io.StringReader(String.join("\n",lines))));
+        assert busy[3]==(1<<i);
+        drain=new R48Drain();
+        assert !drain.ready(idle,0,ev);
+        assert !drain.ready(idle,800,busy);
+        assert !drain.ready(idle,900,ev);
+        assert !drain.ready(idle,1199,ev);
+        assert drain.ready(idle,1200,ev);
+        long[] burst=ev.clone(); burst[i]++;
+        assert !drain.ready(idle,1210,burst);
+        assert !drain.ready(s,1510,burst);
+        assert !drain.ready(idle,1600,burst);
+        assert drain.ready(idle,2350,burst);
+    }
     drain=new R48Drain();
     assert !drain.ready(idle,0,null);
     assert drain.ready(idle,750,null);
-    System.out.println("R49 PASS radio bursts, missing counters, P2P restart, no BT events");
+    String pair=" mWakefulness=Asleep\n  PARTIAL_WAKE_LOCK  'bluetooth_timer' ACQ=-1m7s260ms LONG (uid=1002 pid=1007)\n  PARTIAL_WAKE_LOCK  'AudioMix' ACQ=-1m5s14ms LONG (uid=1041 ws=WorkSource{1002})\n";
+    assert R23Quiet.sinkBusy(pair);
+    for(String bad:new String[]{pair.replace("Asleep","Awake"),pair.replace("1002","10093"),pair.replace("{1002}","{1002, 10093}"),pair.replace("bluetooth_timer","other"),pair+"'AudioIn'",pair+pair,pair+R23Quiet.LOCK,pair+"mWakefulnessChanging=true"})
+        assert !R23Quiet.sinkBusy(bad);
+    System.out.println("R50 PASS active timer sources, bursts, fallback, Bluetooth audio attribution");
     System.out.println("R48 PASS drain gating, stale group, interrupted teardown and stable samples");
     System.out.println("R46 PASS service, user, P2P owner, screen state and explicit intents");
  }
