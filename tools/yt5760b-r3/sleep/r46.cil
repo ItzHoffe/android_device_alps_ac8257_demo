@@ -1,0 +1,1 @@
+(allow yt5760b_acc wifip2p_service (service_manager (find)))

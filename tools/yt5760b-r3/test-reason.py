@@ -12,6 +12,11 @@ def run(case):
     source=source.replace('/sys/kernel/wakeup_reasons/last_resume_reason','reason').replace('/dev/input/event','mock-event')
     correct='164 pmic-eint\n'
     reasons={'first':correct+'228 ttyS2\n','delayed':'','delayed-off':'','too-late':'','other':'18 SPM\n','similar':'1164 pmic-eint\n','suffix':'164 pmic-eint-x\n','abort':'Abort: 164 pmic-eint\n','only':correct,'saved':'18 SPM\n'+correct}
+    reasons.update({'ccif':'18 SPM\n199 CCIF_AP_DATA\n','ccif0':'208 CCIF0_AP\n',
+                    'late-pmic':'18 SPM\n','mixed':'199 CCIF_AP_DATA\n164 pmic-eint\n',
+                    'rapid-on':'18 SPM\n','unknown':'18 SPM\n228 ttyS2\n',
+                    'repeat-bg':'18 SPM\n'})
+    source=source.replace('? 120000 : 0','? (access("again",F_OK)==0 ? 240000 : 120000) : 0')
     pathlib.Path('reason').write_text(reasons[case])
     if case=='short-write':
         source=source.replace('write(serial, standby_ack, sizeof(standby_ack))','write(serial, standby_ack, 1)')
@@ -41,13 +46,32 @@ def run(case):
                 pathlib.Path('resume').touch()
             else:
                 os.write(master,on+on)
+            if case in ('other','ccif','ccif0','late-pmic','rapid-on','repeat-bg'):
+                os.write(master,b'\x00')
+                if case=='late-pmic':
+                    assert not read(p.stdout.fileno(),.15)
+                    pathlib.Path('reason').write_text('18 SPM\n'+correct)
+                else:
+                    assert not read(p.stdout.fileno(),.12 if case=='rapid-on' else 1.1)
+                    if case=='repeat-bg':
+                        pathlib.Path('again').touch()
+                        os.write(master,b'\x00')
+                        assert not read(p.stdout.fileno(),1.1)
+                    os.write(master,request)
+                    assert not read(master,.1)
+                    os.write(master,on+on)
+                    assert read(p.stdout.fileno(),1)==b'keyevent KEYCODE_WAKEUP\n'
+                    assert not read(p.stdout.fileno(),.2)
+                    assert not read(master,.1)
+                    print(case,'standby retained, real ON wins PASS')
+                    return
             assert read(p.stdout.fileno(),1.5)==b'keyevent KEYCODE_WAKEUP\n'
 
             if case in ('delayed','delayed-off','too-late'):
                 if case=='delayed-off':os.write(master,off)
                 time.sleep(.8 if case=='too-late' else .12)
                 pathlib.Path('reason').write_text('18 SPM\n'+correct)
-            if case in ('other','similar','suffix','abort','delayed-off','too-late'):
+            if case in ('unknown','similar','suffix','abort','delayed-off','too-late'):
                 assert not read(master,.85),case
                 print(case,'PASS')
                 return
@@ -89,5 +113,5 @@ def run(case):
         pathlib.Path('resume').unlink(missing_ok=True)
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
-    for name in ['first','delayed','delayed-off','too-late','other','similar','suffix','abort','only','saved']:
+    for name in ['first','delayed','delayed-off','too-late','other','similar','suffix','abort','only','saved','ccif','ccif0','late-pmic','mixed','rapid-on','unknown','repeat-bg']:
         run(name)

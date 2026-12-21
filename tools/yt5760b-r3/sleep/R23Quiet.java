@@ -109,12 +109,37 @@ public final class R23Quiet {
             log("classic inquiry cancelled="+a.getMethod("cancelDiscovery").invoke(bt));
         }
     }
+    // A boot with ACC still off can reconnect the Bluetooth sink even
+    // without projection. Require fresh lock ownership and P2P teardown on every check.
+    static boolean sinkBusy(String p) {
+        if (!asleep(p) || p.contains(LOCK) || p.contains("'AudioIn'") ||
+            p.contains("InCall") || p.contains("ProximitySensor=true")) return false;
+        int pos=p.indexOf("'AudioMix'");
+        if(pos<0 || pos!=p.lastIndexOf("'AudioMix'")) return false;
+        return Pattern.compile("(?m)^ *PARTIAL_WAKE_LOCK +'AudioMix' ACQ=-[^\\n]*\\(uid=1041 ws=WorkSource\\{1002\\}\\) *$").matcher(p).find()
+            && Pattern.compile("(?m)^ *PARTIAL_WAKE_LOCK +'bluetooth_timer' ACQ=-[^\\n]*\\(uid=1002 pid=[0-9]+\\) *$").matcher(p).find();
+    }
+    static void pauseSink(String p) throws Exception {
+        if (!sinkBusy(p)) return;
+        String group=run("/system/bin/dumpsys","-t","1","wifip2p");
+        if (!R48Drain.inactive(group)) return;
+        Thread.sleep(350);
+        if (!sinkBusy(power())) return;
+        // Use the protected Bluetooth receiver, independent of media key routing.
+        new R48Drain().pauseAndSettle();
+    }
     public static void main(String[] args) throws Exception {
-        if(args.length!=1 || !("first".equals(args[0])||"retry".equals(args[0])||"bt-only".equals(args[0])))return;
+        if((args.length!=1 && args.length!=2) || !("first".equals(args[0])||"retry".equals(args[0])||"bt-only".equals(args[0])))return;
         String s=power();
         if(!asleep(s)) {log("skip, not asleep");return;}
         try {delivered="bt-only".equals(args[0]); receiver(s);} catch(Exception e){log("receiver error "+e.getClass().getName());}
+        if(args.length==2 && "audio-check".equals(args[1]) && !"first".equals(args[0])) {
+            try {pauseSink(s);} catch(Exception e){log("R53 pause unavailable "+e.getClass().getName());}
+        }
         try {bluetooth();} catch(Exception e){log("BT error "+e.getClass().getName());}
+        // Detect a live wireless group independently of audio and the startup lock.
+        try { if(R46Session.candidate()) System.exit(delivered?25:24); }
+        catch(Exception e){log("R46 group check failed "+e.getClass().getName());}
         if(delivered)System.exit(23); // tell ACC parent to keep later checks Bluetooth-only
     }
 }

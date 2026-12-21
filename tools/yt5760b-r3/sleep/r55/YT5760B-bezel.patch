@@ -1,0 +1,144 @@
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -263,6 +263,23 @@
+     private Light mButtonsLight;
+     private Light mKeyboardLight;
+ 
++    // The YT5760B bezel keys are independent of the on-screen navigation bar.
++    private static final boolean YT5760B_BEZEL =
++            "yt5760b".equals(SystemProperties.get("ro.product.system.device"));
++
++    private boolean bezelFollowsDisplay() {
++        return YT5760B_BEZEL && mButtonTimeout == 0 && !mButtonLightOnKeypressOnly;
++    }
++
++    private static int bezelLevel(boolean awake, int policy, boolean proximity,
++            int override, int brightness) {
++        if (!awake || proximity || (policy != DisplayPowerRequest.POLICY_BRIGHT
++                && policy != DisplayPowerRequest.POLICY_DIM)) {
++            return 0;
++        }
++        return override >= 0 ? override : brightness;
++    }
++
+     private int mButtonTimeout;
+     private int mButtonBrightness;
+     private int mButtonBrightnessSettingDefault;
+@@ -1130,15 +1147,22 @@
+                 Settings.System.SCREEN_BRIGHTNESS_MODE,
+                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL, UserHandle.USER_CURRENT);
+ 
+-        mButtonTimeout = LineageSettings.Secure.getIntForUser(resolver,
+-                LineageSettings.Secure.BUTTON_BACKLIGHT_TIMEOUT,
+-                DEFAULT_BUTTON_ON_DURATION, UserHandle.USER_CURRENT);
++        boolean wasFollowingDisplay = bezelFollowsDisplay();
+         mButtonBrightness = LineageSettings.Secure.getIntForUser(resolver,
+                 LineageSettings.Secure.BUTTON_BRIGHTNESS, mButtonBrightnessSettingDefault,
+                 UserHandle.USER_CURRENT);
+         mButtonLightOnKeypressOnly = LineageSettings.System.getIntForUser(resolver,
+                 LineageSettings.System.BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED,
+                 0, UserHandle.USER_CURRENT) == 1;
++        mButtonTimeout = LineageSettings.Secure.getIntForUser(resolver,
++                LineageSettings.Secure.BUTTON_BACKLIGHT_TIMEOUT,
++                YT5760B_BEZEL && !mButtonLightOnKeypressOnly ? 0 : DEFAULT_BUTTON_ON_DURATION,
++                UserHandle.USER_CURRENT);
++        if (wasFollowingDisplay && !bezelFollowsDisplay() && mButtonsLight != null) {
++            mButtonsLight.setBrightness(0);
++            mButtonOn = false;
++            mButtonPressed = false;
++        }
+         mKeyboardBrightness = LineageSettings.Secure.getIntForUser(resolver,
+                 LineageSettings.Secure.KEYBOARD_BRIGHTNESS, mKeyboardBrightnessSettingDefault,
+                 UserHandle.USER_CURRENT);
+@@ -2175,33 +2199,35 @@
+                     if (now < nextTimeout) {
+                         mUserActivitySummary = USER_ACTIVITY_SCREEN_BRIGHT;
+                         if (mWakefulness == WAKEFULNESS_AWAKE) {
+-                            int buttonBrightness;
+-                            if (mButtonBrightnessOverrideFromWindowManager >= 0) {
+-                                buttonBrightness = mButtonBrightnessOverrideFromWindowManager;
+-                            } else {
+-                                buttonBrightness = !mForceNavbar ? mButtonBrightness : 0;
+-                            }
++                            if (!bezelFollowsDisplay()) {
++                                int buttonBrightness;
++                                if (mButtonBrightnessOverrideFromWindowManager >= 0) {
++                                    buttonBrightness = mButtonBrightnessOverrideFromWindowManager;
++                                } else {
++                                    buttonBrightness = !mForceNavbar ? mButtonBrightness : 0;
++                                }
+ 
+-                            mLastButtonActivityTime = mButtonLightOnKeypressOnly ?
+-                                    mLastButtonActivityTime : mLastUserActivityTime;
+-                            if (mButtonTimeout != 0 &&
+-                                    now > mLastButtonActivityTime + mButtonTimeout) {
+-                                mButtonsLight.setBrightness(0);
+-                                mButtonOn = false;
+-                            } else {
+-                                if ((!mButtonLightOnKeypressOnly || mButtonPressed) &&
+-                                        !mProximityPositive) {
+-                                    mButtonsLight.setBrightness(buttonBrightness);
+-                                    mButtonPressed = false;
+-                                    if (buttonBrightness != 0 && mButtonTimeout != 0) {
+-                                        mButtonOn = true;
+-                                        if (now + mButtonTimeout < nextTimeout) {
+-                                            nextTimeout = now + mButtonTimeout;
++                                mLastButtonActivityTime = mButtonLightOnKeypressOnly ?
++                                        mLastButtonActivityTime : mLastUserActivityTime;
++                                if (mButtonTimeout != 0 &&
++                                        now > mLastButtonActivityTime + mButtonTimeout) {
++                                    mButtonsLight.setBrightness(0);
++                                    mButtonOn = false;
++                                } else {
++                                    if ((!mButtonLightOnKeypressOnly || mButtonPressed) &&
++                                            !mProximityPositive) {
++                                        mButtonsLight.setBrightness(buttonBrightness);
++                                        mButtonPressed = false;
++                                        if (buttonBrightness != 0 && mButtonTimeout != 0) {
++                                            mButtonOn = true;
++                                            if (now + mButtonTimeout < nextTimeout) {
++                                                nextTimeout = now + mButtonTimeout;
++                                            }
+                                         }
++                                    } else if (mButtonLightOnKeypressOnly && mButtonOn &&
++                                            mLastButtonActivityTime + mButtonTimeout < nextTimeout) {
++                                        nextTimeout = mLastButtonActivityTime + mButtonTimeout;
+                                     }
+-                                } else if (mButtonLightOnKeypressOnly && mButtonOn &&
+-                                        mLastButtonActivityTime + mButtonTimeout < nextTimeout) {
+-                                    nextTimeout = mLastButtonActivityTime + mButtonTimeout;
+                                 }
+                             }
+ 
+@@ -2219,8 +2245,10 @@
+                         if (now < nextTimeout) {
+                             mUserActivitySummary = USER_ACTIVITY_SCREEN_DIM;
+                             if (mWakefulness == WAKEFULNESS_AWAKE) {
+-                                mButtonsLight.setBrightness(0);
+-                                mButtonOn = false;
++                                if (!bezelFollowsDisplay()) {
++                                    mButtonsLight.setBrightness(0);
++                                    mButtonOn = false;
++                                }
+ 
+                                 mKeyboardLight.setBrightness(0);
+                             }
+@@ -2620,6 +2648,18 @@
+                 | DIRTY_SETTINGS | DIRTY_SCREEN_BRIGHTNESS_BOOST | DIRTY_VR_MODE_CHANGED |
+                 DIRTY_QUIESCENT)) != 0) {
+             mDisplayPowerRequest.policy = getDesiredScreenPolicyLocked();
++            if (bezelFollowsDisplay()) {
++                // Use the display policy even when projection keeps the screen awake
++                // without further input. Never hold a wake lock for the LEDs.
++                int level = bezelLevel(mWakefulness == WAKEFULNESS_AWAKE,
++                        mDisplayPowerRequest.policy, mProximityPositive,
++                        mButtonBrightnessOverrideFromWindowManager, mButtonBrightness);
++                mButtonsLight.setBrightness(level);
++                mButtonOn = level > 0;
++            } else if (YT5760B_BEZEL && mWakefulness != WAKEFULNESS_AWAKE) {
++                mButtonsLight.setBrightness(0);
++                mButtonOn = false;
++            }
+ 
+             // Determine appropriate screen brightness and auto-brightness adjustments.
+             final boolean autoBrightness;
