@@ -6,6 +6,17 @@ A real ROM built from the LineageOS sources (Android 9), not a GSI: LibreHU apps
 partition of **your** unit (never published). **Test builds**: it boots since 12/11/2026, several things are still
 being fixed (see [Known issues](#known-issues)).
 
+> **This page describes 16.0.** For **LineageOS 17.1** the steps are the same, with these differences
+> (details: [LINEAGE-17.1.en.md](LINEAGE-17.1.en.md)):
+> - files `LibreHU-LineageOS-17.1-…`, releases `lineage-17.1-…`, updates from the `lineage-17.1-ota` feed;
+> - **first installation**: the zip first grows the boot partition to 32 MiB, TWRP restarts, then the zip runs again by
+>   itself. It needs **4.4 GB free** in the internal storage. Zip on a USB drive, a card or sideloaded: run it again by
+>   hand after that restart;
+> - do not cut the power during this step;
+> - if TWRP ends with a "Vulkan package" error: **do not reboot** (black screen), first flash
+>   `librehu_gpu_ddk111_twrp.zip` ([kernel release](https://github.com/LibreHU/android_kernel_autochips_ac8257_4.9/releases/tag/latest-rc-4.19.325));
+> - Wi-Fi, Bluetooth, GPS and FM are built into the 4.19 kernel: no module to install in `/vendor`.
+
 Only for the **Jancar UJC201** (Autochips AC8257, product `ac8257_demo`, 1280 x 720 screen). Other AC8257 head units
 have another kernel, device tree or screen: do not install it on them.
 

@@ -6,6 +6,17 @@ Une vraie ROM construite depuis les sources de LineageOS (Android 9), pas une GS
 LibreHU, partition vendor de **votre** autoradio (jamais publiee). **Builds de test** : elle demarre depuis le
 12/11/2026, plusieurs choses sont encore en cours de correction (voir [Problemes connus](#problemes-connus)).
 
+> **Cette page decrit la 16.0.** Pour **LineageOS 17.1**, les memes etapes valent, avec ces differences
+> (details : [LINEAGE-17.1.md](LINEAGE-17.1.md)) :
+> - fichiers `LibreHU-LineageOS-17.1-…`, releases `lineage-17.1-…`, mises a jour par le flux `lineage-17.1-ota` ;
+> - **premiere installation** : le zip agrandit d'abord la partition boot a 32 Mio, TWRP redemarre, puis le zip se
+>   relance seul. Il faut **4,4 Go libres** dans la memoire interne. Zip sur une cle USB, une carte ou en sideload : le
+>   relancer a la main apres ce redemarrage ;
+> - ne pas couper le courant pendant cette etape ;
+> - si TWRP finit sur une erreur « Vulkan package » : **ne pas redemarrer** (ecran noir), flasher d'abord
+>   `librehu_gpu_ddk111_twrp.zip` ([release du noyau](https://github.com/LibreHU/android_kernel_autochips_ac8257_4.9/releases/tag/latest-rc-4.19.325)) ;
+> - Wi-Fi, Bluetooth, GPS et FM sont dans le noyau 4.19 : aucun module a installer dans `/vendor`.
+
 Uniquement pour le **Jancar UJC201** (Autochips AC8257, produit `ac8257_demo`, ecran 1280 x 720). Les autres
 autoradios AC8257 ont un autre noyau, un autre device tree ou un autre ecran : ne l'installez pas dessus.
 

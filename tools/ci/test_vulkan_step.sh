@@ -8,7 +8,7 @@
 # tools/gpu/test_twrp_zips.sh du depot du noyau : les fichiers de reference du vendor sont des temoins dont les
 # empreintes remplacent celles du vendor stock dans une copie du paquet. Cas : installation (fichiers du manifeste en
 # place, fichiers stock intacts), reinstallation, LibreHU/no-vulkan-package (ignore : installe quand meme), paquet abime (refus, rien
-# d'ecrit), refus du paquet lui-meme (pilote Vulkan deja la : rien d'ecrit, l'etape rend une erreur que la ROM ignore).
+# d'ecrit), refus du paquet lui-meme (pilote Vulkan deja la : rien d'ecrit, l'etape rend une erreur, et le zip de la ROM finit en erreur).
 #   tools/ci/test_vulkan_step.sh [paquet]     (defaut : prebuilt/gpu/librehu_gpu_ddk111_twrp.zip)
 set -e
 MY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -646,7 +646,9 @@ vulkan_install() {
 	rm -rf $VX $TMPD/gpu
 	return $_rc
 }
+VULKAN_OK=1
 if ! vulkan_install; then
+	VULKAN_OK=0
 	ui_print " "
 	ui_print "WARNING: Vulkan package NOT installed."
 	ui_print "This ROM's kernel (PowerVR DDK 1.11) shows nothing without it:"
@@ -732,6 +734,10 @@ if grep -q 'sdkVersion="28"' /data/system/packages.xml 2>/dev/null; then
 	ui_print "Android 10 is experimental: if anything goes wrong,"
 	ui_print "Wipe > Format Data, or restore the TWRP backup."
 fi
+
+# Sans le paquet Vulkan, l'ecran reste noir : le zip finit en erreur, sinon une mise a jour lancee par l'appli Mises a
+# jour ou par un script de TWRP redemarre aussitot, sans laisser le temps de lire l'avertissement ci-dessus.
+[ "$VULKAN_OK" = 1 ] || abort "LineageOS written, but NOT the Vulkan package: do not reboot, see the warning above"
 
 ui_print " "
 ui_print "Done. To go back: restore the TWRP backup."
