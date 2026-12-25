@@ -505,6 +505,8 @@ static void quiet_poll(int64_t now, bool allowed)
         setpgid(quiet.pid,quiet.pid);
 }
 
+#include "light.h"
+
 static void monitor_acc(int serial, int gpio)
 {
     struct pollfd input = { .fd = serial, .events = POLLIN };
@@ -520,6 +522,8 @@ static void monitor_acc(int serial, int gpio)
     int64_t background_at = 0;
     int64_t sleep_at = 0;
     bool drain = false;
+    struct keylight key = {0};
+    keylight_schedule(&key, last_input);
 
     for (;;) {
         // Count from the request, not the most recent unrelated MCU byte.
@@ -548,6 +552,7 @@ static void monitor_acc(int serial, int gpio)
 
         int64_t now = clock_ms(CLOCK_MONOTONIC);
         bridge_poll(now);
+        if (!ready) lamp_poll(now, state.off);
         int64_t resumed_offset = clock_ms(CLOCK_BOOTTIME) - now;
         bool resumed = resumed_offset > suspend_offset + 100;
         if (resumed) {
@@ -579,6 +584,7 @@ static void monitor_acc(int serial, int gpio)
             if (!touch_on && !set_touch_gate(gpio, 1))
                 break;
             touch_on = true;
+            keylight_schedule(&key, now);
             /* Suppress delayed OFF after resume. Only real ON notifies the app. */
             if (app.off)
                 app.limit = 0;
@@ -651,7 +657,7 @@ static void monitor_acc(int serial, int gpio)
                 }
                 if (n != (ssize_t)sizeof(standby_ack)) {
                     ACC_LOG("yt5760b-acc: incomplete standby TX %zd\n", n);
-                    return;
+                    goto cleanup;
                 }
                 // On an OFF boot, framework readiness can precede standby by
                 // tens of seconds. Start the lease clock only after a full ACK.
@@ -665,9 +671,14 @@ static void monitor_acc(int serial, int gpio)
                 sleep_at = now + 40;
                 worker.pending = 223;
                 state.sent = true;
+                key.lit = false; /* Standby invalidates the last active LED request. */
                 state.pending = false;
                 ACC_LOG("yt5760b-acc: standby acknowledged\n");
             }
+            keylight_poll(&key, serial, now,
+                !frame.used && !state.pending && !state.sent && !wake.stage &&
+                !worker.pending && !worker.pid && now - last_input >= 100,
+                state.off, writable);
             continue;
         }
 
@@ -686,7 +697,16 @@ static void monitor_acc(int serial, int gpio)
         last_input = now;
         for (ssize_t i = 0; i < size; ++i) {
             enum acc_event event = xyauto_feed(&frame, bytes[i]);
+            if (event == LAMP_ON || event == LAMP_OFF) {
+                if (!state.off && lamp.wanted != (event == LAMP_ON))
+                    keylight_schedule(&key, now);
+                lamp_edge(event == LAMP_ON, now);
+                continue;
+            }
+            if (event == ACC_ON && (state.off || !key.lit))
+                keylight_schedule(&key, now);
             if (event == ACC_OFF) {
+                keylight_cancel(&key);
                 background_at = 0;
                 wake.stage = 0;
                 if (!state.off) session_off();
@@ -715,12 +735,17 @@ static void monitor_acc(int serial, int gpio)
             bool on = event == ACC_ON;
             if (event != ACC_NO_EVENT && on != touch_on) {
                 if (!set_touch_gate(gpio, on))
-                    return;
+                    goto cleanup;
                 touch_on = on;
             }
         }
         drain = !frame.used;
+        lamp_poll(now, state.off);
     }
+cleanup:
+    keylight_cancel(&key);
+    if (key.check > 0)
+        while (waitpid(key.check, NULL, 0) < 0 && errno == EINTR) {}
 }
 
 int main(void)
@@ -738,6 +763,12 @@ int main(void)
             int serial = open_mcu();
             if (serial >= 0) {
                 monitor_acc(serial, gpio);
+                if (lamp.pid > 0) {
+                    kill(lamp.pid, SIGKILL);
+                    while (waitpid(lamp.pid, NULL, 0) < 0 && errno == EINTR) {}
+                }
+                lamp.pid = lamp.phase = 0;
+                lamp.wanted = lamp.published = -1;
                 bridge_cancel();
                 quiet_cancel();
                 session_cancel();

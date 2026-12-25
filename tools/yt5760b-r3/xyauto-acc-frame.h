@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum acc_event { ACC_NO_EVENT, ACC_OFF, ACC_ON, ACC_QUERY, STANDBY_REQUEST };
+enum acc_event { ACC_NO_EVENT, ACC_OFF, ACC_ON, ACC_QUERY, STANDBY_REQUEST, LAMP_OFF, LAMP_ON };
 
 struct xyauto_frame {
     uint8_t bytes[204];
@@ -63,6 +63,8 @@ static enum acc_event xyauto_feed(struct xyauto_frame *frame, uint8_t byte)
         return STANDBY_REQUEST;
     if (frame->bytes[3] != 0x12)
         return ACC_NO_EVENT;
+    if (frame->bytes[4] == 1) return LAMP_OFF;
+    if (frame->bytes[4] == 2) return LAMP_ON;
     if (frame->bytes[4] == 13)
         return ACC_QUERY;
     if (frame->bytes[4] == 3)
