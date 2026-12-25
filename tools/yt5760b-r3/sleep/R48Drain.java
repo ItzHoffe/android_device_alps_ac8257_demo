@@ -131,6 +131,39 @@ public final class R48Drain {
         } while (true);
     }
 
+    // R60: BT RX continued at ~8 events/s after group teardown.
+    // Require two busy windows, ignore isolated events and reset on missing data.
+    private long rxAt=-1, rxBase;
+    private int bursts;
+    private boolean requested;
+    boolean needsPause(String group,long ms,long[] ev) {
+        if (requested || ms>5500) return false;
+        if (!inactive(group) || ev==null || ev[2]<0) {
+            rxAt=-1; bursts=0; return false;
+        }
+        if (rxAt<0 || ev[2]<rxBase || ms-rxAt>2000 || ms<rxAt) {
+            rxAt=ms; rxBase=ev[2]; bursts=0; return false;
+        }
+        if (ms-rxAt<900) return false;
+        bursts=ev[2]-rxBase>=4 ? bursts+1 : 0;
+        rxAt=ms; rxBase=ev[2];
+        if (bursts<2) return false;
+        requested=true;
+        return true;
+    }
+
+    private void pauseRx() {
+        try {
+            if (!R23Quiet.asleep(R23Quiet.power())) return;
+            // Existing receiver checks screen, call, audio mode, bonded single
+            // peer and sink activity. It alone handles transport verification.
+            String result=R23Quiet.run("/system/bin/cmd","activity","broadcast","--user","0",
+                "--receiver-registered-only","--receiver-foreground","-p","com.android.bluetooth",
+                "-a","org.librehu.yt5760b.A2DP_IDLE");
+            R23Quiet.log("R61 persistent BT RX dispatch="+result.contains("Broadcast completed"));
+        } catch(Exception e) { R23Quiet.log("R61 BT dispatch unavailable"); }
+    }
+
     void awaitIdle() throws Exception { awaitIdle(false); }
 
     void awaitIdle(boolean bridge) throws Exception {
@@ -147,6 +180,11 @@ public final class R48Drain {
             String group=R23Quiet.run("/system/bin/dumpsys","-t","1","wifip2p");
             long[] ev=sample();
             long ms=(System.nanoTime()-start)/1000000L;
+            if (bridge && needsPause(group,ms,ev)) {
+                pauseRx();
+                clearSince=-1;
+                continue;
+            }
             if (bridge ? bridgeReady(group,ms,ev) : ready(group,ms,ev)) {
                 R23Quiet.log("R52 idle bridge="+bridge+" ms="+ms+" counters="+(ev!=null));
                 return;
