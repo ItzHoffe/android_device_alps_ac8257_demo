@@ -134,6 +134,10 @@ jobs:
           du -sh .repo; rm -rf .repo/project-objects .repo/projects
           du -sh /mnt/lineage; df -h / /mnt
 
+      - name: Check the ROM zip's system step on a temporary file
+        working-directory: /mnt/lineage/device/alps/ac8257_demo
+        run: tools/ci/test_system_zip.sh
+
       # Release-keys of LibreHU (keys/rom of the private vault) in vendor/lineage-priv/keys, read by
       # vendor/lineage/config/common.mk; otacerts.zip = releasekey only and the zip is signed with releasekey (transition
       # phases 2 and 3 since 13/12/2026, see the signature below). /home/runner/rom_keys says which keys the build used.
