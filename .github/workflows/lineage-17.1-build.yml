@@ -183,6 +183,10 @@ jobs:
           tools/ci/fetch_wifi_wpa3.sh /home/runner/wifi-wpa3 || echo "::warning::no WPA3 package: ROM zip without WPA3"
           ls -la prebuilt
 
+      - name: Test LibreHU APK certificate filtering
+        working-directory: /mnt/lineage/device/alps/ac8257_demo
+        run: python3 -I tools/ci/test_apk_certs.py
+
       - name: ODM SELinux policy (tools/flashable/odm-sepolicy.sh, run by update-binary on the unit)
         working-directory: /mnt/lineage/device/alps/ac8257_demo
         run: |
